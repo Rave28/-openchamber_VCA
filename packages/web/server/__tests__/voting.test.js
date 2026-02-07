@@ -12,7 +12,7 @@ describe("Swarm Voting API", () => {
   let app;
 
   beforeEach(async () => {
-    vi.resetModules();
+    vi.clearAllMocks();
     const voteManager = await import("../lib/swarm/vote-manager.js");
     voteManager.castVote.mockResolvedValue({ success: true });
 
