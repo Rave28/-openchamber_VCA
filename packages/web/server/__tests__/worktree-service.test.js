@@ -55,9 +55,12 @@ describe("git-worktree-service", () => {
   const mockBaseBranch = "main";
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    resetAgentsCache();
-    fs.readFile.mockResolvedValue('{"agents":[]}');
+    resetAgentsCache(); // Reset cache FIRST
+    vi.clearAllMocks(); // Then clear mocks
+    // Use vi.spyOn to ensure mocks are applied to the actual fs module
+    vi.spyOn(fs, "readFile").mockResolvedValue('{"agents":[]}');
+    vi.spyOn(fs, "writeFile").mockResolvedValue(undefined);
+    vi.spyOn(fs, "mkdir").mockResolvedValue(undefined);
   });
 
   afterEach(() => {
