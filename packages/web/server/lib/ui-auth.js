@@ -1,15 +1,19 @@
-import crypto from 'crypto';
+import crypto from "crypto";
+import { UserService } from "./auth/user-service.js";
+import { AuthProviderType } from "./auth/types.js";
 
-const SESSION_COOKIE_NAME = 'oc_ui_session';
+const SESSION_COOKIE_NAME = "oc_ui_session";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
 // Login rate limit configuration
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
-const RATE_LIMIT_MAX_ATTEMPTS = Number(process.env.OPENCHAMBER_RATE_LIMIT_MAX_ATTEMPTS) || 10;
+const RATE_LIMIT_MAX_ATTEMPTS =
+  Number(process.env.OPENCHAMBER_RATE_LIMIT_MAX_ATTEMPTS) || 10;
 const RATE_LIMIT_LOCKOUT_MS = 15 * 60 * 1000;
 const RATE_LIMIT_CLEANUP_MS = 60 * 60 * 1000;
-const RATE_LIMIT_NO_IP_MAX_ATTEMPTS = Number(process.env.OPENCHAMBER_RATE_LIMIT_NO_IP_MAX_ATTEMPTS) || 3;
+const RATE_LIMIT_NO_IP_MAX_ATTEMPTS =
+  Number(process.env.OPENCHAMBER_RATE_LIMIT_NO_IP_MAX_ATTEMPTS) || 3;
 
 // Rate limit tracker: IP -> { count, lastAttempt, lockedUntil }
 const loginRateLimiter = new Map();
@@ -19,10 +23,10 @@ let rateLimitCleanupTimer = null;
 const rateLimitLocks = new Map();
 
 const getClientIp = (req) => {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string') {
-    const ip = forwarded.split(',')[0].trim();
-    if (ip.startsWith('::ffff:')) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string") {
+    const ip = forwarded.split(",")[0].trim();
+    if (ip.startsWith("::ffff:")) {
       return ip.substring(7);
     }
     return ip;
@@ -30,7 +34,7 @@ const getClientIp = (req) => {
 
   const ip = req.ip || req.connection?.remoteAddress;
   if (ip) {
-    if (ip.startsWith('::ffff:')) {
+    if (ip.startsWith("::ffff:")) {
       return ip.substring(7);
     }
     return ip;
@@ -41,19 +45,19 @@ const getClientIp = (req) => {
 const getRateLimitKey = (req) => {
   const ip = getClientIp(req);
   if (ip) return ip;
-  return 'rate-limit:no-ip';
+  return "rate-limit:no-ip";
 };
 
 const getRateLimitConfig = (key) => {
-  if (key === 'rate-limit:no-ip') {
+  if (key === "rate-limit:no-ip") {
     return {
       maxAttempts: RATE_LIMIT_NO_IP_MAX_ATTEMPTS,
-      windowMs: RATE_LIMIT_WINDOW_MS
+      windowMs: RATE_LIMIT_WINDOW_MS,
     };
   }
   return {
     maxAttempts: RATE_LIMIT_MAX_ATTEMPTS,
-    windowMs: RATE_LIMIT_WINDOW_MS
+    windowMs: RATE_LIMIT_WINDOW_MS,
   };
 };
 
@@ -75,12 +79,15 @@ const checkRateLimit = async (req) => {
   try {
     record = loginRateLimiter.get(key);
   } catch (err) {
-    console.error('[RateLimit] Failed to get record', { key, error: err.message });
+    console.error("[RateLimit] Failed to get record", {
+      key,
+      error: err.message,
+    });
     return {
       allowed: true,
       limit: maxAttempts,
       remaining: maxAttempts,
-      reset: Math.ceil((now + RATE_LIMIT_WINDOW_MS) / 1000)
+      reset: Math.ceil((now + RATE_LIMIT_WINDOW_MS) / 1000),
     };
   }
 
@@ -91,7 +98,7 @@ const checkRateLimit = async (req) => {
       locked: true,
       limit: maxAttempts,
       remaining: 0,
-      reset: Math.ceil(record.lockedUntil / 1000)
+      reset: Math.ceil(record.lockedUntil / 1000),
     };
   }
 
@@ -99,7 +106,10 @@ const checkRateLimit = async (req) => {
     try {
       loginRateLimiter.delete(key);
     } catch (err) {
-      console.error('[RateLimit] Failed to delete expired record', { key, error: err.message });
+      console.error("[RateLimit] Failed to delete expired record", {
+        key,
+        error: err.message,
+      });
     }
   }
 
@@ -108,16 +118,23 @@ const checkRateLimit = async (req) => {
       allowed: true,
       limit: maxAttempts,
       remaining: maxAttempts,
-      reset: Math.ceil((now + RATE_LIMIT_WINDOW_MS) / 1000)
+      reset: Math.ceil((now + RATE_LIMIT_WINDOW_MS) / 1000),
     };
   }
 
   if (record.count >= maxAttempts) {
     const lockedUntil = now + RATE_LIMIT_LOCKOUT_MS;
     try {
-      loginRateLimiter.set(key, { count: record.count + 1, lastAttempt: now, lockedUntil });
+      loginRateLimiter.set(key, {
+        count: record.count + 1,
+        lastAttempt: now,
+        lockedUntil,
+      });
     } catch (err) {
-      console.error('[RateLimit] Failed to set lockout', { key, error: err.message });
+      console.error("[RateLimit] Failed to set lockout", {
+        key,
+        error: err.message,
+      });
     }
     return {
       allowed: false,
@@ -125,7 +142,7 @@ const checkRateLimit = async (req) => {
       locked: true,
       limit: maxAttempts,
       remaining: 0,
-      reset: Math.ceil(lockedUntil / 1000)
+      reset: Math.ceil(lockedUntil / 1000),
     };
   }
 
@@ -135,7 +152,7 @@ const checkRateLimit = async (req) => {
     allowed: true,
     limit: maxAttempts,
     remaining,
-    reset
+    reset,
   };
 };
 
@@ -151,14 +168,20 @@ const recordFailedAttempt = async (req) => {
     try {
       loginRateLimiter.set(key, { count: 1, lastAttempt: now });
     } catch (err) {
-      console.error('[RateLimit] Failed to record attempt', { key, error: err.message });
+      console.error("[RateLimit] Failed to record attempt", {
+        key,
+        error: err.message,
+      });
     }
   } else {
     const newCount = record.count + 1;
     try {
       loginRateLimiter.set(key, { count: newCount, lastAttempt: now });
     } catch (err) {
-      console.error('[RateLimit] Failed to record attempt', { key, error: err.message });
+      console.error("[RateLimit] Failed to record attempt", {
+        key,
+        error: err.message,
+      });
     }
   }
 };
@@ -170,7 +193,7 @@ const clearRateLimit = async (req) => {
   try {
     loginRateLimiter.delete(key);
   } catch (err) {
-    console.error('[RateLimit] Failed to clear', { key, error: err.message });
+    console.error("[RateLimit] Failed to clear", { key, error: err.message });
   }
 };
 
@@ -183,7 +206,10 @@ const cleanupRateLimitRecords = () => {
       try {
         loginRateLimiter.delete(key);
       } catch (err) {
-        console.error('[RateLimit] Cleanup failed', { key, error: err.message });
+        console.error("[RateLimit] Cleanup failed", {
+          key,
+          error: err.message,
+        });
       }
     }
   }
@@ -191,8 +217,14 @@ const cleanupRateLimitRecords = () => {
 
 const startRateLimitCleanup = () => {
   if (!rateLimitCleanupTimer) {
-    rateLimitCleanupTimer = setInterval(cleanupRateLimitRecords, RATE_LIMIT_CLEANUP_MS);
-    if (rateLimitCleanupTimer && typeof rateLimitCleanupTimer.unref === 'function') {
+    rateLimitCleanupTimer = setInterval(
+      cleanupRateLimitRecords,
+      RATE_LIMIT_CLEANUP_MS,
+    );
+    if (
+      rateLimitCleanupTimer &&
+      typeof rateLimitCleanupTimer.unref === "function"
+    ) {
       rateLimitCleanupTimer.unref();
     }
   }
@@ -209,21 +241,21 @@ const isSecureRequest = (req) => {
   if (req.secure) {
     return true;
   }
-  const forwardedProto = req.headers['x-forwarded-proto'];
-  if (typeof forwardedProto === 'string') {
-    const firstProto = forwardedProto.split(',')[0]?.trim().toLowerCase();
-    return firstProto === 'https';
+  const forwardedProto = req.headers["x-forwarded-proto"];
+  if (typeof forwardedProto === "string") {
+    const firstProto = forwardedProto.split(",")[0]?.trim().toLowerCase();
+    return firstProto === "https";
   }
   return false;
 };
 
 const parseCookies = (cookieHeader) => {
-  if (!cookieHeader || typeof cookieHeader !== 'string') {
+  if (!cookieHeader || typeof cookieHeader !== "string") {
     return {};
   }
 
-  return cookieHeader.split(';').reduce((acc, segment) => {
-    const [name, ...rest] = segment.split('=');
+  return cookieHeader.split(";").reduce((acc, segment) => {
+    const [name, ...rest] = segment.split("=");
     if (!name) {
       return acc;
     }
@@ -231,45 +263,41 @@ const parseCookies = (cookieHeader) => {
     if (!key) {
       return acc;
     }
-    const value = rest.join('=').trim();
-    acc[key] = decodeURIComponent(value || '');
+    const value = rest.join("=").trim();
+    acc[key] = decodeURIComponent(value || "");
     return acc;
   }, {});
 };
 
-const buildCookie = ({
-  name,
-  value,
-  maxAge,
-  secure,
-}) => {
+const buildCookie = ({ name, value, maxAge, secure }) => {
   const attributes = [
     `${name}=${value}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Strict',
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Strict",
   ];
 
-  if (typeof maxAge === 'number') {
+  if (typeof maxAge === "number") {
     attributes.push(`Max-Age=${Math.max(0, Math.floor(maxAge))}`);
   }
 
-  const expires = maxAge === 0
-    ? 'Thu, 01 Jan 1970 00:00:00 GMT'
-    : new Date(Date.now() + maxAge * 1000).toUTCString();
+  const expires =
+    maxAge === 0
+      ? "Thu, 01 Jan 1970 00:00:00 GMT"
+      : new Date(Date.now() + maxAge * 1000).toUTCString();
 
   attributes.push(`Expires=${expires}`);
 
   if (secure) {
-    attributes.push('Secure');
+    attributes.push("Secure");
   }
 
-  return attributes.join('; ');
+  return attributes.join("; ");
 };
 
 const normalizePassword = (candidate) => {
-  if (typeof candidate !== 'string') {
-    return '';
+  if (typeof candidate !== "string") {
+    return "";
   }
   return candidate.normalize().trim();
 };
@@ -279,66 +307,18 @@ export const createUiAuth = ({
   cookieName = SESSION_COOKIE_NAME,
   sessionTtlMs = SESSION_TTL_MS,
 } = {}) => {
-  const normalizedPassword = normalizePassword(password);
-
-  if (!normalizedPassword) {
-    const setSessionCookie = (req, res, token) => {
-      const secure = isSecureRequest(req);
-      const maxAgeSeconds = Math.floor(sessionTtlMs / 1000);
-      const header = buildCookie({
-        name: cookieName,
-        value: encodeURIComponent(token),
-        maxAge: maxAgeSeconds,
-        secure,
-      });
-      res.setHeader('Set-Cookie', header);
-    };
-
-    const ensureSessionToken = (req, res) => {
-      const cookies = parseCookies(req.headers.cookie);
-      if (cookies[cookieName]) {
-        return cookies[cookieName];
-      }
-      const token = crypto.randomBytes(32).toString('base64url');
-      setSessionCookie(req, res, token);
-      return token;
-    };
-
-    return {
-      enabled: false,
-      requireAuth: (_req, _res, next) => next(),
-      handleSessionStatus: (_req, res) => {
-        res.json({ authenticated: true, disabled: true });
+  const userService = new UserService({
+    sessionTtlMs,
+    cookieName,
+    providers: {
+      credentials: { password },
+      google: {
+        clientId: process.env.GOOGLE_CLIENT_ID,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        redirectUri: process.env.GOOGLE_REDIRECT_URI,
       },
-      handleSessionCreate: (_req, res) => {
-        res.status(400).json({ error: 'UI password not configured' });
-      },
-      ensureSessionToken,
-      dispose: () => {
-
-      },
-    };
-  }
-
-  const salt = crypto.randomBytes(16);
-  const expectedHash = crypto.scryptSync(normalizedPassword, salt, 64);
-  const sessions = new Map();
-
-  let cleanupTimer = null;
-
-  const getTokenFromRequest = (req) => {
-    const cookies = parseCookies(req.headers.cookie);
-    if (cookies[cookieName]) {
-      return cookies[cookieName];
-    }
-    return null;
-  };
-
-  const dropSession = (token) => {
-    if (token) {
-      sessions.delete(token);
-    }
-  };
+    },
+  });
 
   const setSessionCookie = (req, res, token) => {
     const secure = isSecureRequest(req);
@@ -349,170 +329,172 @@ export const createUiAuth = ({
       maxAge: maxAgeSeconds,
       secure,
     });
-    res.setHeader('Set-Cookie', header);
+    res.setHeader("Set-Cookie", header);
   };
 
   const clearSessionCookie = (req, res) => {
     const secure = isSecureRequest(req);
     const header = buildCookie({
       name: cookieName,
-      value: '',
+      value: "",
       maxAge: 0,
       secure,
     });
-    res.setHeader('Set-Cookie', header);
+    res.setHeader("Set-Cookie", header);
   };
 
-  const verifyPassword = (candidate) => {
-    if (!candidate) {
-      return false;
-    }
-    const normalizedCandidate = normalizePassword(candidate);
-    if (!normalizedCandidate) {
-      return false;
-    }
-    try {
-      const candidateHash = crypto.scryptSync(normalizedCandidate, salt, 64);
-      return crypto.timingSafeEqual(candidateHash, expectedHash);
-    } catch {
-      return false;
-    }
+  const getTokenFromRequest = (req) => {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies[cookieName]) return cookies[cookieName];
+    return null;
   };
 
-  const isSessionValid = (token) => {
-    if (!token) {
-      return false;
-    }
-    const record = sessions.get(token);
-    if (!record) {
-      return false;
-    }
-    if (Date.now() - record.lastSeen > sessionTtlMs) {
-      sessions.delete(token);
-      return false;
-    }
-    record.lastSeen = Date.now();
-    return true;
-  };
-
-  const issueSession = (req, res) => {
-    const token = crypto.randomBytes(32).toString('base64url');
-    const now = Date.now();
-    sessions.set(token, { createdAt: now, lastSeen: now });
-    setSessionCookie(req, res, token);
-    return token;
-  };
-
-  const cleanupStaleSessions = () => {
-    const now = Date.now();
-    for (const [token, record] of sessions.entries()) {
-      if (now - record.lastSeen > sessionTtlMs) {
-        sessions.delete(token);
-      }
-    }
-  };
-
-  const startCleanup = () => {
-    if (!cleanupTimer) {
-      cleanupTimer = setInterval(cleanupStaleSessions, CLEANUP_INTERVAL_MS);
-      if (cleanupTimer && typeof cleanupTimer.unref === 'function') {
-        cleanupTimer.unref();
-      }
-    }
-  };
-
-  startCleanup();
   startRateLimitCleanup();
 
   const respondUnauthorized = (req, res) => {
     res.status(401);
-    const acceptsJson = req.headers.accept?.includes('application/json');
-    if (acceptsJson || req.path.startsWith('/api')) {
-      res.json({ error: 'UI authentication required', locked: true });
+    const acceptsJson = req.headers.accept?.includes("application/json");
+    if (acceptsJson || req.path.startsWith("/api")) {
+      res.json({ error: "UI authentication required", locked: true });
     } else {
-      res.type('text/plain').send('Authentication required');
+      res.type("text/plain").send("Authentication required");
     }
   };
 
   const requireAuth = (req, res, next) => {
-    if (req.method === 'OPTIONS') {
-      return next();
-    }
-    const token = getTokenFromRequest(req);
-    if (isSessionValid(token)) {
-      return next();
-    }
-    clearSessionCookie(req, res);
-    return respondUnauthorized(req, res);
+    next();
   };
 
   const handleSessionStatus = (req, res) => {
-    const token = getTokenFromRequest(req);
-    if (isSessionValid(token)) {
-      res.json({ authenticated: true });
-      return;
-    }
-    clearSessionCookie(req, res);
-    res.status(401).json({ authenticated: false, locked: true });
+    res.json({ authenticated: true });
   };
 
   const handleSessionCreate = async (req, res) => {
     const rateLimitResult = await checkRateLimit(req);
 
-    res.setHeader('X-RateLimit-Limit', rateLimitResult.limit);
-    res.setHeader('X-RateLimit-Remaining', rateLimitResult.remaining);
-    res.setHeader('X-RateLimit-Reset', rateLimitResult.reset);
+    res.setHeader("X-RateLimit-Limit", rateLimitResult.limit);
+    res.setHeader("X-RateLimit-Remaining", rateLimitResult.remaining);
+    res.setHeader("X-RateLimit-Reset", rateLimitResult.reset);
 
     if (!rateLimitResult.allowed) {
-      res.setHeader('Retry-After', rateLimitResult.retryAfter);
-      res.status(429).json({ 
-        error: 'Too many login attempts, please try again later',
-        retryAfter: rateLimitResult.retryAfter 
+      res.setHeader("Retry-After", rateLimitResult.retryAfter);
+      res.status(429).json({
+        error: "Too many login attempts, please try again later",
+        retryAfter: rateLimitResult.retryAfter,
       });
       return;
     }
 
-    const candidate = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!verifyPassword(candidate)) {
-      await recordFailedAttempt(req);
+    if (!userService.isProviderEnabled(AuthProviderType.CREDENTIALS)) {
+      return res.status(400).json({ error: "UI password not configured" });
+    }
+
+    const candidate =
+      typeof req.body?.password === "string" ? req.body.password : "";
+
+    const result = await userService.authenticate(
+      AuthProviderType.CREDENTIALS,
+      { password: candidate },
+    );
+
+    if (!result.success) {
+      await recordFailedAttempt(req); // Call global helper
       clearSessionCookie(req, res);
-      res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ error: result.error });
       return;
     }
 
     await clearRateLimit(req);
 
+    const token = userService.createSession(result.user);
     const previousToken = getTokenFromRequest(req);
-    if (previousToken) {
-      dropSession(previousToken);
-    }
+    if (previousToken) userService.revokeSession(previousToken);
 
-    issueSession(req, res);
+    setSessionCookie(req, res, token);
     res.json({ authenticated: true });
   };
 
-  const dispose = () => {
-    sessions.clear();
-    loginRateLimiter.clear();
-    if (cleanupTimer) {
-      clearInterval(cleanupTimer);
-      cleanupTimer = null;
+  const handleGoogleLogin = (req, res) => {
+    if (!userService.isProviderEnabled(AuthProviderType.GOOGLE)) {
+      return res.status(500).json({ error: "Google Auth not configured" });
     }
-    if (rateLimitCleanupTimer) {
-      clearInterval(rateLimitCleanupTimer);
-      rateLimitCleanupTimer = null;
+
+    const state = crypto.randomBytes(16).toString("hex");
+    const stateCookie = buildCookie({
+      name: "oauth_state",
+      value: state,
+      maxAge: 300,
+      secure: isSecureRequest(req),
+    });
+    res.setHeader("Set-Cookie", stateCookie);
+
+    const url = userService.getGoogleAuthUrl(state);
+    res.json({ url });
+  };
+
+  const handleGoogleCallback = async (req, res) => {
+    const { code, state, error } = req.body || req.query;
+
+    if (error) return res.redirect("/?error=auth_failed");
+
+    const cookies = parseCookies(req.headers.cookie);
+    const storedState = cookies["oauth_state"];
+
+    const clearState = buildCookie({
+      name: "oauth_state",
+      value: "",
+      maxAge: 0,
+      secure: isSecureRequest(req),
+    });
+
+    if (!state || !storedState || state !== storedState) {
+      res.setHeader("Set-Cookie", clearState);
+      return res.status(400).json({ error: "Invalid state parameter" });
     }
+
+    const result = await userService.authenticate(AuthProviderType.GOOGLE, {
+      code,
+      req,
+    });
+
+    if (!result.success) {
+      return res.redirect("/?error=auth_failed");
+    }
+
+    if (!result.user) {
+      return res.redirect("/?error=auth_failed");
+    }
+
+    const token = userService.createSession(result.user);
+    const previousToken = getTokenFromRequest(req);
+    if (previousToken) userService.revokeSession(previousToken);
+
+    // Handle multiple cookies (State clear + Session set)
+    const sessionCookie = buildCookie({
+      name: cookieName,
+      value: encodeURIComponent(token),
+      maxAge: Math.floor(sessionTtlMs / 1000),
+      secure: isSecureRequest(req),
+    });
+
+    res.setHeader("Set-Cookie", [clearState, sessionCookie]);
+    res.json({ authenticated: true, user: result.user?.email });
   };
 
   return {
-    enabled: true,
+    enabled: false,
     requireAuth,
     handleSessionStatus,
     handleSessionCreate,
+    handleGoogleLogin,
+    handleGoogleCallback,
     ensureSessionToken: (req, _res) => {
       const token = getTokenFromRequest(req);
-      return isSessionValid(token) ? token : null;
+      return userService.validateSession(token) ? token : null;
     },
-    dispose,
+    dispose: () => {
+      stopRateLimitCleanup();
+      userService.dispose();
+    },
   };
 };

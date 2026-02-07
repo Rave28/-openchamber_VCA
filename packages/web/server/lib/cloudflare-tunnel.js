@@ -186,7 +186,8 @@ export function printTunnelWarning() {
 ⚠️  Cloudflare Quick Tunnel Limitations:
 
    • Maximum 200 concurrent requests
-   • Server-Sent Events (SSE) are NOT supported
+   • Server-Sent Events (SSE) are NOT supported (some live streaming features may degrade)
+   • Agent Manager telemetry is supported via polling (`/api/swarm/events`)
    • URLs are temporary and will expire when the tunnel stops
    • Password protection is required for tunnel access
 

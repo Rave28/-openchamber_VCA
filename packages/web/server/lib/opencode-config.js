@@ -1,14 +1,14 @@
-import fs from 'fs';
-import path from 'path';
-import os from 'os';
-import yaml from 'yaml';
-import { parse as parseJsonc } from 'jsonc-parser';
+import fs from "fs";
+import path from "path";
+import os from "os";
+import yaml from "yaml";
+import { parse as parseJsonc } from "jsonc-parser";
 
-const OPENCODE_CONFIG_DIR = path.join(os.homedir(), '.config', 'opencode');
-const AGENT_DIR = path.join(OPENCODE_CONFIG_DIR, 'agents');
-const COMMAND_DIR = path.join(OPENCODE_CONFIG_DIR, 'commands');
-const SKILL_DIR = path.join(OPENCODE_CONFIG_DIR, 'skills');
-const CONFIG_FILE = path.join(OPENCODE_CONFIG_DIR, 'opencode.json');
+const OPENCODE_CONFIG_DIR = path.join(os.homedir(), ".config", "opencode");
+const AGENT_DIR = path.join(OPENCODE_CONFIG_DIR, "agents");
+const COMMAND_DIR = path.join(OPENCODE_CONFIG_DIR, "commands");
+const SKILL_DIR = path.join(OPENCODE_CONFIG_DIR, "skills");
+const CONFIG_FILE = path.join(OPENCODE_CONFIG_DIR, "opencode.json");
 const CUSTOM_CONFIG_FILE = process.env.OPENCODE_CONFIG
   ? path.resolve(process.env.OPENCODE_CONFIG)
   : null;
@@ -16,18 +16,18 @@ const PROMPT_FILE_PATTERN = /^\{file:(.+)\}$/i;
 
 // Scope types (shared by agents and commands)
 const AGENT_SCOPE = {
-  USER: 'user',
-  PROJECT: 'project'
+  USER: "user",
+  PROJECT: "project",
 };
 
 const COMMAND_SCOPE = {
-  USER: 'user',
-  PROJECT: 'project'
+  USER: "user",
+  PROJECT: "project",
 };
 
 const SKILL_SCOPE = {
-  USER: 'user',
-  PROJECT: 'project'
+  USER: "user",
+  PROJECT: "project",
 };
 
 function ensureDirs() {
@@ -51,11 +51,15 @@ function ensureDirs() {
  * Ensure project-level agent directory exists
  */
 function ensureProjectAgentDir(workingDirectory) {
-  const projectAgentDir = path.join(workingDirectory, '.opencode', 'agents');
+  const projectAgentDir = path.join(workingDirectory, ".opencode", "agents");
   if (!fs.existsSync(projectAgentDir)) {
     fs.mkdirSync(projectAgentDir, { recursive: true });
   }
-  const legacyProjectAgentDir = path.join(workingDirectory, '.opencode', 'agent');
+  const legacyProjectAgentDir = path.join(
+    workingDirectory,
+    ".opencode",
+    "agent",
+  );
   if (!fs.existsSync(legacyProjectAgentDir)) {
     fs.mkdirSync(legacyProjectAgentDir, { recursive: true });
   }
@@ -66,9 +70,20 @@ function ensureProjectAgentDir(workingDirectory) {
  * Get project-level agent path
  */
 function getProjectAgentPath(workingDirectory, agentName) {
-  const pluralPath = path.join(workingDirectory, '.opencode', 'agents', `${agentName}.md`);
-  const legacyPath = path.join(workingDirectory, '.opencode', 'agent', `${agentName}.md`);
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const pluralPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "agents",
+    `${agentName}.md`,
+  );
+  const legacyPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "agent",
+    `${agentName}.md`,
+  );
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -77,8 +92,9 @@ function getProjectAgentPath(workingDirectory, agentName) {
  */
 function getUserAgentPath(agentName) {
   const pluralPath = path.join(AGENT_DIR, `${agentName}.md`);
-  const legacyPath = path.join(OPENCODE_CONFIG_DIR, 'agent', `${agentName}.md`);
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const legacyPath = path.join(OPENCODE_CONFIG_DIR, "agent", `${agentName}.md`);
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -93,12 +109,12 @@ function getAgentScope(agentName, workingDirectory) {
       return { scope: AGENT_SCOPE.PROJECT, path: projectPath };
     }
   }
-  
+
   const userPath = getUserAgentPath(agentName);
   if (fs.existsSync(userPath)) {
     return { scope: AGENT_SCOPE.USER, path: userPath };
   }
-  
+
   return { scope: null, path: null };
 }
 
@@ -117,13 +133,13 @@ function getAgentWritePath(agentName, workingDirectory, requestedScope) {
   if (scope === AGENT_SCOPE.PROJECT && workingDirectory) {
     return {
       scope: AGENT_SCOPE.PROJECT,
-      path: getProjectAgentPath(workingDirectory, agentName)
+      path: getProjectAgentPath(workingDirectory, agentName),
     };
   }
 
   return {
     scope: AGENT_SCOPE.USER,
-    path: getUserAgentPath(agentName)
+    path: getUserAgentPath(agentName),
   };
 }
 
@@ -139,7 +155,11 @@ function getAgentPermissionSource(agentName, workingDirectory) {
     if (fs.existsSync(projectMdPath)) {
       const { frontmatter } = parseMdFile(projectMdPath);
       if (frontmatter.permission !== undefined) {
-        return { source: 'md', scope: AGENT_SCOPE.PROJECT, path: projectMdPath };
+        return {
+          source: "md",
+          scope: AGENT_SCOPE.PROJECT,
+          path: projectMdPath,
+        };
       }
     }
   }
@@ -149,7 +169,7 @@ function getAgentPermissionSource(agentName, workingDirectory) {
   if (fs.existsSync(userMdPath)) {
     const { frontmatter } = parseMdFile(userMdPath);
     if (frontmatter.permission !== undefined) {
-      return { source: 'md', scope: AGENT_SCOPE.USER, path: userMdPath };
+      return { source: "md", scope: AGENT_SCOPE.USER, path: userMdPath };
     }
   }
 
@@ -157,21 +177,31 @@ function getAgentPermissionSource(agentName, workingDirectory) {
   const layers = readConfigLayers(workingDirectory);
 
   // Project opencode.json
-  const projectJsonPermission = layers.projectConfig?.agent?.[agentName]?.permission;
+  const projectJsonPermission =
+    layers.projectConfig?.agent?.[agentName]?.permission;
   if (projectJsonPermission !== undefined && layers.paths.projectPath) {
-    return { source: 'json', scope: AGENT_SCOPE.PROJECT, path: layers.paths.projectPath };
+    return {
+      source: "json",
+      scope: AGENT_SCOPE.PROJECT,
+      path: layers.paths.projectPath,
+    };
   }
 
   // User opencode.json
   const userJsonPermission = layers.userConfig?.agent?.[agentName]?.permission;
   if (userJsonPermission !== undefined) {
-    return { source: 'json', scope: AGENT_SCOPE.USER, path: layers.paths.userPath };
+    return {
+      source: "json",
+      scope: AGENT_SCOPE.USER,
+      path: layers.paths.userPath,
+    };
   }
 
   // Custom config (env var)
-  const customJsonPermission = layers.customConfig?.agent?.[agentName]?.permission;
+  const customJsonPermission =
+    layers.customConfig?.agent?.[agentName]?.permission;
   if (customJsonPermission !== undefined && layers.paths.customPath) {
-    return { source: 'json', scope: 'custom', path: layers.paths.customPath };
+    return { source: "json", scope: "custom", path: layers.paths.customPath };
   }
 
   return { source: null, scope: null, path: null };
@@ -183,11 +213,19 @@ function getAgentPermissionSource(agentName, workingDirectory) {
  * Ensure project-level command directory exists
  */
 function ensureProjectCommandDir(workingDirectory) {
-  const projectCommandDir = path.join(workingDirectory, '.opencode', 'commands');
+  const projectCommandDir = path.join(
+    workingDirectory,
+    ".opencode",
+    "commands",
+  );
   if (!fs.existsSync(projectCommandDir)) {
     fs.mkdirSync(projectCommandDir, { recursive: true });
   }
-  const legacyProjectCommandDir = path.join(workingDirectory, '.opencode', 'command');
+  const legacyProjectCommandDir = path.join(
+    workingDirectory,
+    ".opencode",
+    "command",
+  );
   if (!fs.existsSync(legacyProjectCommandDir)) {
     fs.mkdirSync(legacyProjectCommandDir, { recursive: true });
   }
@@ -198,9 +236,20 @@ function ensureProjectCommandDir(workingDirectory) {
  * Get project-level command path
  */
 function getProjectCommandPath(workingDirectory, commandName) {
-  const pluralPath = path.join(workingDirectory, '.opencode', 'commands', `${commandName}.md`);
-  const legacyPath = path.join(workingDirectory, '.opencode', 'command', `${commandName}.md`);
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const pluralPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "commands",
+    `${commandName}.md`,
+  );
+  const legacyPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "command",
+    `${commandName}.md`,
+  );
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -209,8 +258,13 @@ function getProjectCommandPath(workingDirectory, commandName) {
  */
 function getUserCommandPath(commandName) {
   const pluralPath = path.join(COMMAND_DIR, `${commandName}.md`);
-  const legacyPath = path.join(OPENCODE_CONFIG_DIR, 'command', `${commandName}.md`);
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const legacyPath = path.join(
+    OPENCODE_CONFIG_DIR,
+    "command",
+    `${commandName}.md`,
+  );
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -225,12 +279,12 @@ function getCommandScope(commandName, workingDirectory) {
       return { scope: COMMAND_SCOPE.PROJECT, path: projectPath };
     }
   }
-  
+
   const userPath = getUserCommandPath(commandName);
   if (fs.existsSync(userPath)) {
     return { scope: COMMAND_SCOPE.USER, path: userPath };
   }
-  
+
   return { scope: null, path: null };
 }
 
@@ -243,19 +297,19 @@ function getCommandWritePath(commandName, workingDirectory, requestedScope) {
   if (existing.path) {
     return existing;
   }
-  
+
   // For new commands or built-in overrides: use requested scope or default to user
   const scope = requestedScope || COMMAND_SCOPE.USER;
   if (scope === COMMAND_SCOPE.PROJECT && workingDirectory) {
-    return { 
-      scope: COMMAND_SCOPE.PROJECT, 
-      path: getProjectCommandPath(workingDirectory, commandName) 
+    return {
+      scope: COMMAND_SCOPE.PROJECT,
+      path: getProjectCommandPath(workingDirectory, commandName),
     };
   }
-  
-  return { 
-    scope: COMMAND_SCOPE.USER, 
-    path: getUserCommandPath(commandName) 
+
+  return {
+    scope: COMMAND_SCOPE.USER,
+    path: getUserCommandPath(commandName),
   };
 }
 
@@ -265,11 +319,15 @@ function getCommandWritePath(commandName, workingDirectory, requestedScope) {
  * Ensure project-level skill directory exists
  */
 function ensureProjectSkillDir(workingDirectory) {
-  const projectSkillDir = path.join(workingDirectory, '.opencode', 'skills');
+  const projectSkillDir = path.join(workingDirectory, ".opencode", "skills");
   if (!fs.existsSync(projectSkillDir)) {
     fs.mkdirSync(projectSkillDir, { recursive: true });
   }
-  const legacyProjectSkillDir = path.join(workingDirectory, '.opencode', 'skill');
+  const legacyProjectSkillDir = path.join(
+    workingDirectory,
+    ".opencode",
+    "skill",
+  );
   if (!fs.existsSync(legacyProjectSkillDir)) {
     fs.mkdirSync(legacyProjectSkillDir, { recursive: true });
   }
@@ -280,9 +338,20 @@ function ensureProjectSkillDir(workingDirectory) {
  * Get project-level skill directory path (.opencode/skill/{name}/)
  */
 function getProjectSkillDir(workingDirectory, skillName) {
-  const pluralPath = path.join(workingDirectory, '.opencode', 'skills', skillName);
-  const legacyPath = path.join(workingDirectory, '.opencode', 'skill', skillName);
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const pluralPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "skills",
+    skillName,
+  );
+  const legacyPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "skill",
+    skillName,
+  );
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -290,9 +359,22 @@ function getProjectSkillDir(workingDirectory, skillName) {
  * Get project-level skill SKILL.md path
  */
 function getProjectSkillPath(workingDirectory, skillName) {
-  const pluralPath = path.join(workingDirectory, '.opencode', 'skills', skillName, 'SKILL.md');
-  const legacyPath = path.join(workingDirectory, '.opencode', 'skill', skillName, 'SKILL.md');
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const pluralPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "skills",
+    skillName,
+    "SKILL.md",
+  );
+  const legacyPath = path.join(
+    workingDirectory,
+    ".opencode",
+    "skill",
+    skillName,
+    "SKILL.md",
+  );
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -301,8 +383,9 @@ function getProjectSkillPath(workingDirectory, skillName) {
  */
 function getUserSkillDir(skillName) {
   const pluralPath = path.join(SKILL_DIR, skillName);
-  const legacyPath = path.join(OPENCODE_CONFIG_DIR, 'skill', skillName);
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const legacyPath = path.join(OPENCODE_CONFIG_DIR, "skill", skillName);
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -310,9 +393,15 @@ function getUserSkillDir(skillName) {
  * Get user-level skill SKILL.md path
  */
 function getUserSkillPath(skillName) {
-  const pluralPath = path.join(SKILL_DIR, skillName, 'SKILL.md');
-  const legacyPath = path.join(OPENCODE_CONFIG_DIR, 'skill', skillName, 'SKILL.md');
-  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath)) return legacyPath;
+  const pluralPath = path.join(SKILL_DIR, skillName, "SKILL.md");
+  const legacyPath = path.join(
+    OPENCODE_CONFIG_DIR,
+    "skill",
+    skillName,
+    "SKILL.md",
+  );
+  if (fs.existsSync(legacyPath) && !fs.existsSync(pluralPath))
+    return legacyPath;
   return pluralPath;
 }
 
@@ -320,14 +409,14 @@ function getUserSkillPath(skillName) {
  * Get Claude-compatible skill directory path (.claude/skills/{name}/)
  */
 function getClaudeSkillDir(workingDirectory, skillName) {
-  return path.join(workingDirectory, '.claude', 'skills', skillName);
+  return path.join(workingDirectory, ".claude", "skills", skillName);
 }
 
 /**
  * Get Claude-compatible skill SKILL.md path
  */
 function getClaudeSkillPath(workingDirectory, skillName) {
-  return path.join(getClaudeSkillDir(workingDirectory, skillName), 'SKILL.md');
+  return path.join(getClaudeSkillDir(workingDirectory, skillName), "SKILL.md");
 }
 
 /**
@@ -339,21 +428,25 @@ function getSkillScope(skillName, workingDirectory) {
     // Check .opencode/skill first
     const projectPath = getProjectSkillPath(workingDirectory, skillName);
     if (fs.existsSync(projectPath)) {
-      return { scope: SKILL_SCOPE.PROJECT, path: projectPath, source: 'opencode' };
+      return {
+        scope: SKILL_SCOPE.PROJECT,
+        path: projectPath,
+        source: "opencode",
+      };
     }
-    
+
     // Check .claude/skills (claude-compat)
     const claudePath = getClaudeSkillPath(workingDirectory, skillName);
     if (fs.existsSync(claudePath)) {
-      return { scope: SKILL_SCOPE.PROJECT, path: claudePath, source: 'claude' };
+      return { scope: SKILL_SCOPE.PROJECT, path: claudePath, source: "claude" };
     }
   }
-  
+
   const userPath = getUserSkillPath(skillName);
   if (fs.existsSync(userPath)) {
-    return { scope: SKILL_SCOPE.USER, path: userPath, source: 'opencode' };
+    return { scope: SKILL_SCOPE.USER, path: userPath, source: "opencode" };
   }
-  
+
   return { scope: null, path: null, source: null };
 }
 
@@ -368,21 +461,21 @@ function getSkillWritePath(skillName, workingDirectory, requestedScope) {
     // If it's from .claude/skills, we still edit in place
     return existing;
   }
-  
+
   // For new skills: use requested scope or default to user
   const scope = requestedScope || SKILL_SCOPE.USER;
   if (scope === SKILL_SCOPE.PROJECT && workingDirectory) {
-    return { 
-      scope: SKILL_SCOPE.PROJECT, 
+    return {
+      scope: SKILL_SCOPE.PROJECT,
       path: getProjectSkillPath(workingDirectory, skillName),
-      source: 'opencode'
+      source: "opencode",
     };
   }
-  
-  return { 
-    scope: SKILL_SCOPE.USER, 
+
+  return {
+    scope: SKILL_SCOPE.USER,
     path: getUserSkillPath(skillName),
-    source: 'opencode'
+    source: "opencode",
   };
 }
 
@@ -393,27 +486,29 @@ function listSkillSupportingFiles(skillDir) {
   if (!fs.existsSync(skillDir)) {
     return [];
   }
-  
+
   const files = [];
-  
-  function walkDir(dir, relativePath = '') {
+
+  function walkDir(dir, relativePath = "") {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
       const fullPath = path.join(dir, entry.name);
-      const relPath = relativePath ? path.join(relativePath, entry.name) : entry.name;
-      
+      const relPath = relativePath
+        ? path.join(relativePath, entry.name)
+        : entry.name;
+
       if (entry.isDirectory()) {
         walkDir(fullPath, relPath);
-      } else if (entry.name !== 'SKILL.md') {
+      } else if (entry.name !== "SKILL.md") {
         files.push({
           name: entry.name,
           path: relPath,
-          fullPath: fullPath
+          fullPath: fullPath,
         });
       }
     }
   }
-  
+
   walkDir(skillDir);
   return files;
 }
@@ -426,7 +521,7 @@ function readSkillSupportingFile(skillDir, relativePath) {
   if (!fs.existsSync(fullPath)) {
     return null;
   }
-  return fs.readFileSync(fullPath, 'utf8');
+  return fs.readFileSync(fullPath, "utf8");
 }
 
 /**
@@ -436,7 +531,7 @@ function writeSkillSupportingFile(skillDir, relativePath, content) {
   const fullPath = path.join(skillDir, relativePath);
   const dir = path.dirname(fullPath);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(fullPath, content, 'utf8');
+  fs.writeFileSync(fullPath, content, "utf8");
 }
 
 /**
@@ -465,14 +560,17 @@ function deleteSkillSupportingFile(skillDir, relativePath) {
 }
 
 function isPromptFileReference(value) {
-  if (typeof value !== 'string') {
+  if (typeof value !== "string") {
     return false;
   }
   return PROMPT_FILE_PATTERN.test(value.trim());
 }
 
 function resolvePromptFilePath(reference) {
-  const match = typeof reference === 'string' ? reference.trim().match(PROMPT_FILE_PATTERN) : null;
+  const match =
+    typeof reference === "string"
+      ? reference.trim().match(PROMPT_FILE_PATTERN)
+      : null;
   if (!match) {
     return null;
   }
@@ -481,7 +579,7 @@ function resolvePromptFilePath(reference) {
     return null;
   }
 
-  if (target.startsWith('./')) {
+  if (target.startsWith("./")) {
     target = target.slice(2);
     target = path.join(OPENCODE_CONFIG_DIR, target);
   } else if (!path.isAbsolute(target)) {
@@ -494,7 +592,7 @@ function resolvePromptFilePath(reference) {
 function writePromptFile(filePath, content) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(filePath, content ?? '', 'utf8');
+  fs.writeFileSync(filePath, content ?? "", "utf8");
   console.log(`Updated prompt file: ${filePath}`);
 }
 
@@ -505,10 +603,10 @@ function writePromptFile(filePath, content) {
 function getProjectConfigCandidates(workingDirectory) {
   if (!workingDirectory) return [];
   return [
-    path.join(workingDirectory, 'opencode.json'),
-    path.join(workingDirectory, 'opencode.jsonc'),
-    path.join(workingDirectory, '.opencode', 'opencode.json'),
-    path.join(workingDirectory, '.opencode', 'opencode.jsonc'),
+    path.join(workingDirectory, "opencode.json"),
+    path.join(workingDirectory, "opencode.jsonc"),
+    path.join(workingDirectory, ".opencode", "opencode.json"),
+    path.join(workingDirectory, ".opencode", "opencode.jsonc"),
   ];
 }
 
@@ -540,7 +638,12 @@ function getProjectConfigPath(workingDirectory) {
  * @param {string|null} workingDirectory - Working directory
  * @returns {object|string|null} Merged permission config
  */
-function mergePermissionWithNonWildcards(newPermission, permissionSource, agentName, workingDirectory) {
+function mergePermissionWithNonWildcards(
+  newPermission,
+  permissionSource,
+  agentName,
+  workingDirectory,
+) {
   // If no existing permission, return new permission as-is
   if (!permissionSource.source || !permissionSource.path) {
     return newPermission;
@@ -548,16 +651,16 @@ function mergePermissionWithNonWildcards(newPermission, permissionSource, agentN
 
   // Get existing permission config
   let existingPermission = null;
-  if (permissionSource.source === 'md') {
+  if (permissionSource.source === "md") {
     const { frontmatter } = parseMdFile(permissionSource.path);
     existingPermission = frontmatter.permission;
-  } else if (permissionSource.source === 'json') {
+  } else if (permissionSource.source === "json") {
     const config = readConfigFile(permissionSource.path);
     existingPermission = config?.agent?.[agentName]?.permission;
   }
 
   // If no existing permission or it's a simple string, return new permission as-is
-  if (!existingPermission || typeof existingPermission === 'string') {
+  if (!existingPermission || typeof existingPermission === "string") {
     return newPermission;
   }
 
@@ -567,20 +670,24 @@ function mergePermissionWithNonWildcards(newPermission, permissionSource, agentN
   }
 
   // If new permission is a simple string (e.g., "allow"), return it as-is
-  if (typeof newPermission === 'string') {
+  if (typeof newPermission === "string") {
     return newPermission;
   }
 
   // Extract non-wildcard patterns from existing permission
   const nonWildcardPatterns = {};
   for (const [permKey, permValue] of Object.entries(existingPermission)) {
-    if (permKey === '*') continue; // Skip global default
+    if (permKey === "*") continue; // Skip global default
 
-    if (typeof permValue === 'object' && permValue !== null && !Array.isArray(permValue)) {
+    if (
+      typeof permValue === "object" &&
+      permValue !== null &&
+      !Array.isArray(permValue)
+    ) {
       // Permission has pattern-based config (e.g., { "npm *": "allow", "*": "ask" })
       const nonWildcards = {};
       for (const [pattern, action] of Object.entries(permValue)) {
-        if (pattern !== '*') {
+        if (pattern !== "*") {
           nonWildcards[pattern] = action;
         }
       }
@@ -600,18 +707,18 @@ function mergePermissionWithNonWildcards(newPermission, permissionSource, agentN
   const merged = { ...newPermission };
   for (const [permKey, patterns] of Object.entries(nonWildcardPatterns)) {
     const newValue = merged[permKey];
-    if (typeof newValue === 'string') {
+    if (typeof newValue === "string") {
       // Convert string to object with wildcard + preserved patterns
-      merged[permKey] = { '*': newValue, ...patterns };
-    } else if (typeof newValue === 'object' && newValue !== null) {
+      merged[permKey] = { "*": newValue, ...patterns };
+    } else if (typeof newValue === "object" && newValue !== null) {
       // Merge patterns, new wildcards take precedence
       merged[permKey] = { ...patterns, ...newValue };
     } else {
       // Permission not in new config - preserve existing patterns with their wildcard if it existed
       const existingValue = existingPermission[permKey];
-      if (typeof existingValue === 'object' && existingValue !== null) {
-        const wildcard = existingValue['*'];
-        merged[permKey] = wildcard ? { '*': wildcard, ...patterns } : patterns;
+      if (typeof existingValue === "object" && existingValue !== null) {
+        const wildcard = existingValue["*"];
+        merged[permKey] = wildcard ? { "*": wildcard, ...patterns } : patterns;
       }
     }
   }
@@ -623,7 +730,7 @@ function getConfigPaths(workingDirectory) {
   return {
     userPath: CONFIG_FILE,
     projectPath: getProjectConfigPath(workingDirectory),
-    customPath: CUSTOM_CONFIG_FILE
+    customPath: CUSTOM_CONFIG_FILE,
   };
 }
 
@@ -632,7 +739,7 @@ function readConfigFile(filePath) {
     return {};
   }
   try {
-    const content = fs.readFileSync(filePath, 'utf8');
+    const content = fs.readFileSync(filePath, "utf8");
     const normalized = content.trim();
     if (!normalized) {
       return {};
@@ -641,12 +748,12 @@ function readConfigFile(filePath) {
     return parseJsonc(normalized, [], { allowTrailingComma: true });
   } catch (error) {
     console.error(`Failed to read config file: ${filePath}`, error);
-    throw new Error('Failed to read OpenCode configuration');
+    throw new Error("Failed to read OpenCode configuration");
   }
 }
 
 function isPlainObject(value) {
-  return value && typeof value === 'object' && !Array.isArray(value);
+  return value && typeof value === "object" && !Array.isArray(value);
 }
 
 function mergeConfigs(base, override) {
@@ -670,18 +777,22 @@ function mergeConfigs(base, override) {
 }
 
 function readConfigLayers(workingDirectory) {
-  const { userPath, projectPath, customPath } = getConfigPaths(workingDirectory);
+  const { userPath, projectPath, customPath } =
+    getConfigPaths(workingDirectory);
   const userConfig = readConfigFile(userPath);
   const projectConfig = readConfigFile(projectPath);
   const customConfig = readConfigFile(customPath);
-  const mergedConfig = mergeConfigs(mergeConfigs(userConfig, projectConfig), customConfig);
+  const mergedConfig = mergeConfigs(
+    mergeConfigs(userConfig, projectConfig),
+    customConfig,
+  );
 
   return {
     userConfig,
     projectConfig,
     customConfig,
     mergedConfig,
-    paths: { userPath, projectPath, customPath }
+    paths: { userPath, projectPath, customPath },
   };
 }
 
@@ -711,11 +822,11 @@ function writeConfig(config, filePath = CONFIG_FILE) {
     }
 
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(config, null, 2), 'utf8');
+    fs.writeFileSync(filePath, JSON.stringify(config, null, 2), "utf8");
     console.log(`Successfully wrote config file: ${filePath}`);
   } catch (error) {
     console.error(`Failed to write config file: ${filePath}`, error);
-    throw new Error('Failed to write OpenCode configuration');
+    throw new Error("Failed to write OpenCode configuration");
   }
 }
 
@@ -723,17 +834,32 @@ function getJsonEntrySource(layers, sectionKey, entryName) {
   const { userConfig, projectConfig, customConfig, paths } = layers;
   const customSection = customConfig?.[sectionKey]?.[entryName];
   if (customSection !== undefined) {
-    return { section: customSection, config: customConfig, path: paths.customPath, exists: true };
+    return {
+      section: customSection,
+      config: customConfig,
+      path: paths.customPath,
+      exists: true,
+    };
   }
 
   const projectSection = projectConfig?.[sectionKey]?.[entryName];
   if (projectSection !== undefined) {
-    return { section: projectSection, config: projectConfig, path: paths.projectPath, exists: true };
+    return {
+      section: projectSection,
+      config: projectConfig,
+      path: paths.projectPath,
+      exists: true,
+    };
   }
 
   const userSection = userConfig?.[sectionKey]?.[entryName];
   if (userSection !== undefined) {
-    return { section: userSection, config: userConfig, path: paths.userPath, exists: true };
+    return {
+      section: userSection,
+      config: userConfig,
+      path: paths.userPath,
+      exists: true,
+    };
   }
 
   return { section: null, config: null, path: null, exists: false };
@@ -754,7 +880,7 @@ function getJsonWriteTarget(layers, preferredScope) {
 }
 
 function parseMdFile(filePath) {
-  const content = fs.readFileSync(filePath, 'utf8');
+  const content = fs.readFileSync(filePath, "utf8");
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
 
   if (!match) {
@@ -765,7 +891,10 @@ function parseMdFile(filePath) {
   try {
     frontmatter = yaml.parse(match[1]) || {};
   } catch (error) {
-    console.warn(`Failed to parse markdown frontmatter ${filePath}, treating as empty:`, error);
+    console.warn(
+      `Failed to parse markdown frontmatter ${filePath}, treating as empty:`,
+      error,
+    );
     frontmatter = {};
   }
 
@@ -777,67 +906,80 @@ function writeMdFile(filePath, frontmatter, body) {
   try {
     // Filter out null/undefined values - OpenCode expects keys to be omitted rather than set to null
     const cleanedFrontmatter = Object.fromEntries(
-      Object.entries(frontmatter).filter(([, value]) => value != null)
+      Object.entries(frontmatter).filter(([, value]) => value != null),
     );
     const yamlStr = yaml.stringify(cleanedFrontmatter);
     const content = `---\n${yamlStr}---\n\n${body}`;
-    fs.writeFileSync(filePath, content, 'utf8');
+    fs.writeFileSync(filePath, content, "utf8");
     console.log(`Successfully wrote markdown file: ${filePath}`);
   } catch (error) {
     console.error(`Failed to write markdown file ${filePath}:`, error);
-    throw new Error('Failed to write agent markdown file');
+    throw new Error("Failed to write agent markdown file");
   }
 }
 
 function getAgentSources(agentName, workingDirectory) {
   // Check project level first (takes precedence)
-  const projectPath = workingDirectory ? getProjectAgentPath(workingDirectory, agentName) : null;
+  const projectPath = workingDirectory
+    ? getProjectAgentPath(workingDirectory, agentName)
+    : null;
   const projectExists = projectPath && fs.existsSync(projectPath);
-  
+
   // Then check user level
   const userPath = getUserAgentPath(agentName);
   const userExists = fs.existsSync(userPath);
-  
+
   // Determine which md file to use (project takes precedence)
-  const mdPath = projectExists ? projectPath : (userExists ? userPath : null);
+  const mdPath = projectExists ? projectPath : userExists ? userPath : null;
   const mdExists = !!mdPath;
-  const mdScope = projectExists ? AGENT_SCOPE.PROJECT : (userExists ? AGENT_SCOPE.USER : null);
+  const mdScope = projectExists
+    ? AGENT_SCOPE.PROJECT
+    : userExists
+      ? AGENT_SCOPE.USER
+      : null;
 
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'agent', agentName);
+  const jsonSource = getJsonEntrySource(layers, "agent", agentName);
   const jsonSection = jsonSource.section;
-  const jsonPath = jsonSource.path || layers.paths.customPath || layers.paths.projectPath || layers.paths.userPath;
-  const jsonScope = jsonSource.path === layers.paths.projectPath ? AGENT_SCOPE.PROJECT : AGENT_SCOPE.USER;
+  const jsonPath =
+    jsonSource.path ||
+    layers.paths.customPath ||
+    layers.paths.projectPath ||
+    layers.paths.userPath;
+  const jsonScope =
+    jsonSource.path === layers.paths.projectPath
+      ? AGENT_SCOPE.PROJECT
+      : AGENT_SCOPE.USER;
 
   const sources = {
     md: {
       exists: mdExists,
       path: mdPath,
       scope: mdScope,
-      fields: []
+      fields: [],
     },
     json: {
       exists: jsonSource.exists,
       path: jsonPath,
       scope: jsonSource.exists ? jsonScope : null,
-      fields: []
+      fields: [],
     },
     // Additional info about both levels
     projectMd: {
       exists: projectExists,
-      path: projectPath
+      path: projectPath,
     },
     userMd: {
       exists: userExists,
-      path: userPath
-    }
+      path: userPath,
+    },
   };
 
   if (mdExists) {
     const { frontmatter, body } = parseMdFile(mdPath);
     sources.md.fields = Object.keys(frontmatter);
     if (body) {
-      sources.md.fields.push('prompt');
+      sources.md.fields.push("prompt");
     }
   }
 
@@ -850,7 +992,9 @@ function getAgentSources(agentName, workingDirectory) {
 
 function getAgentConfig(agentName, workingDirectory) {
   // Prefer markdown agents (project > user)
-  const projectPath = workingDirectory ? getProjectAgentPath(workingDirectory, agentName) : null;
+  const projectPath = workingDirectory
+    ? getProjectAgentPath(workingDirectory, agentName)
+    : null;
   const projectExists = projectPath && fs.existsSync(projectPath);
 
   const userPath = getUserAgentPath(agentName);
@@ -861,30 +1005,35 @@ function getAgentConfig(agentName, workingDirectory) {
     const { frontmatter, body } = parseMdFile(mdPath);
 
     return {
-      source: 'md',
+      source: "md",
       scope: projectExists ? AGENT_SCOPE.PROJECT : AGENT_SCOPE.USER,
       config: {
         ...frontmatter,
-        ...(typeof body === 'string' && body.length > 0 ? { prompt: body } : {}),
+        ...(typeof body === "string" && body.length > 0
+          ? { prompt: body }
+          : {}),
       },
     };
   }
 
   // Then fall back to opencode.json (highest-precedence entry)
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'agent', agentName);
+  const jsonSource = getJsonEntrySource(layers, "agent", agentName);
 
   if (jsonSource.exists && jsonSource.section) {
-    const scope = jsonSource.path === layers.paths.projectPath ? AGENT_SCOPE.PROJECT : AGENT_SCOPE.USER;
+    const scope =
+      jsonSource.path === layers.paths.projectPath
+        ? AGENT_SCOPE.PROJECT
+        : AGENT_SCOPE.USER;
     return {
-      source: 'json',
+      source: "json",
       scope,
       config: { ...jsonSource.section },
     };
   }
 
   return {
-    source: 'none',
+    source: "none",
     scope: null,
     config: {},
   };
@@ -894,19 +1043,23 @@ function createAgent(agentName, config, workingDirectory, scope) {
   ensureDirs();
 
   // Check if agent already exists at either level
-  const projectPath = workingDirectory ? getProjectAgentPath(workingDirectory, agentName) : null;
+  const projectPath = workingDirectory
+    ? getProjectAgentPath(workingDirectory, agentName)
+    : null;
   const userPath = getUserAgentPath(agentName);
-  
+
   if (projectPath && fs.existsSync(projectPath)) {
-    throw new Error(`Agent ${agentName} already exists as project-level .md file`);
+    throw new Error(
+      `Agent ${agentName} already exists as project-level .md file`,
+    );
   }
-  
+
   if (fs.existsSync(userPath)) {
     throw new Error(`Agent ${agentName} already exists as user-level .md file`);
   }
 
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'agent', agentName);
+  const jsonSource = getJsonEntrySource(layers, "agent", agentName);
   if (jsonSource.exists) {
     throw new Error(`Agent ${agentName} already exists in opencode.json`);
   }
@@ -914,7 +1067,7 @@ function createAgent(agentName, config, workingDirectory, scope) {
   // Determine target path based on requested scope
   let targetPath;
   let targetScope;
-  
+
   if (scope === AGENT_SCOPE.PROJECT && workingDirectory) {
     ensureProjectAgentDir(workingDirectory);
     targetPath = projectPath;
@@ -927,34 +1080,40 @@ function createAgent(agentName, config, workingDirectory, scope) {
   // Extract scope and prompt from config - scope is only used for path determination, not written to file
   const { prompt, scope: _scopeFromConfig, ...frontmatter } = config;
 
-  writeMdFile(targetPath, frontmatter, prompt || '');
-  console.log(`Created new agent: ${agentName} (scope: ${targetScope}, path: ${targetPath})`);
+  writeMdFile(targetPath, frontmatter, prompt || "");
+  console.log(
+    `Created new agent: ${agentName} (scope: ${targetScope}, path: ${targetPath})`,
+  );
 }
 
 function updateAgent(agentName, updates, workingDirectory) {
   ensureDirs();
 
   // Determine correct path: project level takes precedence
-  const { scope, path: mdPath } = getAgentWritePath(agentName, workingDirectory);
+  const { scope, path: mdPath } = getAgentWritePath(
+    agentName,
+    workingDirectory,
+  );
   const mdExists = mdPath && fs.existsSync(mdPath);
-  
+
   // Check if agent exists in opencode.json across all config layers
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'agent', agentName);
+  const jsonSource = getJsonEntrySource(layers, "agent", agentName);
   const jsonSection = jsonSource.section;
-  const hasJsonFields = jsonSource.exists && jsonSection && Object.keys(jsonSection).length > 0;
+  const hasJsonFields =
+    jsonSource.exists && jsonSection && Object.keys(jsonSection).length > 0;
   const jsonTarget = jsonSource.exists
     ? { config: jsonSource.config, path: jsonSource.path }
     : getJsonWriteTarget(layers, AGENT_SCOPE.USER);
   let config = jsonTarget.config || {};
-  
+
   // Determine if we should create a new md file:
   // Only for built-in agents (no md file AND no json config)
   const isBuiltinOverride = !mdExists && !hasJsonFields;
-  
+
   let targetPath = mdPath;
   let targetScope = scope;
-  
+
   if (!mdExists && isBuiltinOverride) {
     // Built-in agent override - create at user level
     targetPath = getUserAgentPath(agentName);
@@ -962,7 +1121,11 @@ function updateAgent(agentName, updates, workingDirectory) {
   }
 
   // Only create md data for existing md files or built-in overrides
-  let mdData = mdExists ? parseMdFile(mdPath) : (isBuiltinOverride ? { frontmatter: {}, body: '' } : null);
+  let mdData = mdExists
+    ? parseMdFile(mdPath)
+    : isBuiltinOverride
+      ? { frontmatter: {}, body: "" }
+      : null;
 
   let mdModified = false;
   let jsonModified = false;
@@ -970,9 +1133,9 @@ function updateAgent(agentName, updates, workingDirectory) {
   let creatingNewMd = isBuiltinOverride;
 
   for (const [field, value] of Object.entries(updates)) {
-
-    if (field === 'prompt') {
-      const normalizedValue = typeof value === 'string' ? value : (value == null ? '' : String(value));
+    if (field === "prompt") {
+      const normalizedValue =
+        typeof value === "string" ? value : value == null ? "" : String(value);
 
       if (mdExists || creatingNewMd) {
         if (mdData) {
@@ -983,7 +1146,9 @@ function updateAgent(agentName, updates, workingDirectory) {
       } else if (isPromptFileReference(jsonSection?.prompt)) {
         const promptFilePath = resolvePromptFilePath(jsonSection.prompt);
         if (!promptFilePath) {
-          throw new Error(`Invalid prompt file reference for agent ${agentName}`);
+          throw new Error(
+            `Invalid prompt file reference for agent ${agentName}`,
+          );
         }
         writePromptFile(promptFilePath, normalizedValue);
         continue;
@@ -1004,21 +1169,34 @@ function updateAgent(agentName, updates, workingDirectory) {
     }
 
     // Special handling for permission field - uses location detection and preserves non-wildcards
-    if (field === 'permission') {
-      const permissionSource = getAgentPermissionSource(agentName, workingDirectory);
-      const newPermission = mergePermissionWithNonWildcards(value, permissionSource, agentName, workingDirectory);
+    if (field === "permission") {
+      const permissionSource = getAgentPermissionSource(
+        agentName,
+        workingDirectory,
+      );
+      const newPermission = mergePermissionWithNonWildcards(
+        value,
+        permissionSource,
+        agentName,
+        workingDirectory,
+      );
 
-      if (permissionSource.source === 'md') {
+      if (permissionSource.source === "md") {
         // Write to existing .md file
         const existingMdData = parseMdFile(permissionSource.path);
         existingMdData.frontmatter.permission = newPermission;
-        writeMdFile(permissionSource.path, existingMdData.frontmatter, existingMdData.body);
+        writeMdFile(
+          permissionSource.path,
+          existingMdData.frontmatter,
+          existingMdData.body,
+        );
         console.log(`Updated permission in .md file: ${permissionSource.path}`);
-      } else if (permissionSource.source === 'json') {
+      } else if (permissionSource.source === "json") {
         // Write to existing JSON location
         const existingConfig = readConfigFile(permissionSource.path);
         if (!existingConfig.agent) existingConfig.agent = {};
-        if (!existingConfig.agent[agentName]) existingConfig.agent[agentName] = {};
+        if (!existingConfig.agent[agentName])
+          existingConfig.agent[agentName] = {};
         existingConfig.agent[agentName].permission = newPermission;
         writeConfig(existingConfig, permissionSource.path);
         console.log(`Updated permission in JSON: ${permissionSource.path}`);
@@ -1036,10 +1214,14 @@ function updateAgent(agentName, updates, workingDirectory) {
         } else {
           // Built-in agent with no config - write to project JSON if available, else user JSON
           const writeTarget = workingDirectory
-            ? { config: layers.projectConfig || {}, path: layers.paths.projectPath || layers.paths.userPath }
+            ? {
+                config: layers.projectConfig || {},
+                path: layers.paths.projectPath || layers.paths.userPath,
+              }
             : { config: layers.userConfig || {}, path: layers.paths.userPath };
           if (!writeTarget.config.agent) writeTarget.config.agent = {};
-          if (!writeTarget.config.agent[agentName]) writeTarget.config.agent[agentName] = {};
+          if (!writeTarget.config.agent[agentName])
+            writeTarget.config.agent[agentName] = {};
           writeTarget.config.agent[agentName].permission = newPermission;
           writeConfig(writeTarget.config, writeTarget.path);
           console.log(`Created permission in JSON: ${writeTarget.path}`);
@@ -1110,7 +1292,9 @@ function updateAgent(agentName, updates, workingDirectory) {
     writeConfig(config, jsonTarget.path || CONFIG_FILE);
   }
 
-  console.log(`Updated agent: ${agentName} (scope: ${targetScope}, md: ${mdModified}, json: ${jsonModified})`);
+  console.log(
+    `Updated agent: ${agentName} (scope: ${targetScope}, md: ${mdModified}, json: ${jsonModified})`,
+  );
 }
 
 function deleteAgent(agentName, workingDirectory) {
@@ -1136,7 +1320,7 @@ function deleteAgent(agentName, workingDirectory) {
 
   // Also check json config (highest precedence entry only)
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'agent', agentName);
+  const jsonSource = getJsonEntrySource(layers, "agent", agentName);
   if (jsonSource.exists && jsonSource.config && jsonSource.path) {
     if (!jsonSource.config.agent) jsonSource.config.agent = {};
     delete jsonSource.config.agent[agentName];
@@ -1147,7 +1331,10 @@ function deleteAgent(agentName, workingDirectory) {
 
   // If nothing was deleted (built-in agent), disable it in highest-precedence config
   if (!deleted) {
-    const jsonTarget = getJsonWriteTarget(layers, workingDirectory ? AGENT_SCOPE.PROJECT : AGENT_SCOPE.USER);
+    const jsonTarget = getJsonWriteTarget(
+      layers,
+      workingDirectory ? AGENT_SCOPE.PROJECT : AGENT_SCOPE.USER,
+    );
     const targetConfig = jsonTarget.config || {};
     if (!targetConfig.agent) targetConfig.agent = {};
     targetConfig.agent[agentName] = { disable: true };
@@ -1158,53 +1345,66 @@ function deleteAgent(agentName, workingDirectory) {
 
 function getCommandSources(commandName, workingDirectory) {
   // Check project level first (takes precedence)
-  const projectPath = workingDirectory ? getProjectCommandPath(workingDirectory, commandName) : null;
+  const projectPath = workingDirectory
+    ? getProjectCommandPath(workingDirectory, commandName)
+    : null;
   const projectExists = projectPath && fs.existsSync(projectPath);
-  
+
   // Then check user level
   const userPath = getUserCommandPath(commandName);
   const userExists = fs.existsSync(userPath);
-  
+
   // Determine which md file to use (project takes precedence)
-  const mdPath = projectExists ? projectPath : (userExists ? userPath : null);
+  const mdPath = projectExists ? projectPath : userExists ? userPath : null;
   const mdExists = !!mdPath;
-  const mdScope = projectExists ? COMMAND_SCOPE.PROJECT : (userExists ? COMMAND_SCOPE.USER : null);
+  const mdScope = projectExists
+    ? COMMAND_SCOPE.PROJECT
+    : userExists
+      ? COMMAND_SCOPE.USER
+      : null;
 
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'command', commandName);
+  const jsonSource = getJsonEntrySource(layers, "command", commandName);
   const jsonSection = jsonSource.section;
-  const jsonPath = jsonSource.path || layers.paths.customPath || layers.paths.projectPath || layers.paths.userPath;
-  const jsonScope = jsonSource.path === layers.paths.projectPath ? COMMAND_SCOPE.PROJECT : COMMAND_SCOPE.USER;
+  const jsonPath =
+    jsonSource.path ||
+    layers.paths.customPath ||
+    layers.paths.projectPath ||
+    layers.paths.userPath;
+  const jsonScope =
+    jsonSource.path === layers.paths.projectPath
+      ? COMMAND_SCOPE.PROJECT
+      : COMMAND_SCOPE.USER;
 
   const sources = {
     md: {
       exists: mdExists,
       path: mdPath,
       scope: mdScope,
-      fields: []
+      fields: [],
     },
     json: {
       exists: jsonSource.exists,
       path: jsonPath,
       scope: jsonSource.exists ? jsonScope : null,
-      fields: []
+      fields: [],
     },
     // Additional info about both levels
     projectMd: {
       exists: projectExists,
-      path: projectPath
+      path: projectPath,
     },
     userMd: {
       exists: userExists,
-      path: userPath
-    }
+      path: userPath,
+    },
   };
 
   if (mdExists) {
     const { frontmatter, body } = parseMdFile(mdPath);
     sources.md.fields = Object.keys(frontmatter);
     if (body) {
-      sources.md.fields.push('template');
+      sources.md.fields.push("template");
     }
   }
 
@@ -1219,19 +1419,25 @@ function createCommand(commandName, config, workingDirectory, scope) {
   ensureDirs();
 
   // Check if command already exists at either level
-  const projectPath = workingDirectory ? getProjectCommandPath(workingDirectory, commandName) : null;
+  const projectPath = workingDirectory
+    ? getProjectCommandPath(workingDirectory, commandName)
+    : null;
   const userPath = getUserCommandPath(commandName);
-  
+
   if (projectPath && fs.existsSync(projectPath)) {
-    throw new Error(`Command ${commandName} already exists as project-level .md file`);
+    throw new Error(
+      `Command ${commandName} already exists as project-level .md file`,
+    );
   }
-  
+
   if (fs.existsSync(userPath)) {
-    throw new Error(`Command ${commandName} already exists as user-level .md file`);
+    throw new Error(
+      `Command ${commandName} already exists as user-level .md file`,
+    );
   }
 
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'command', commandName);
+  const jsonSource = getJsonEntrySource(layers, "command", commandName);
   if (jsonSource.exists) {
     throw new Error(`Command ${commandName} already exists in opencode.json`);
   }
@@ -1239,7 +1445,7 @@ function createCommand(commandName, config, workingDirectory, scope) {
   // Determine target path based on requested scope
   let targetPath;
   let targetScope;
-  
+
   if (scope === COMMAND_SCOPE.PROJECT && workingDirectory) {
     ensureProjectCommandDir(workingDirectory);
     targetPath = projectPath;
@@ -1252,24 +1458,33 @@ function createCommand(commandName, config, workingDirectory, scope) {
   // Extract scope from config - it's only used for path determination, not written to file
   const { template, scope: _scopeFromConfig, ...frontmatter } = config;
 
-  writeMdFile(targetPath, frontmatter, template || '');
-  console.log(`Created new command: ${commandName} (scope: ${targetScope}, path: ${targetPath})`);
+  writeMdFile(targetPath, frontmatter, template || "");
+  console.log(
+    `Created new command: ${commandName} (scope: ${targetScope}, path: ${targetPath})`,
+  );
 }
 
 function updateCommand(commandName, updates, workingDirectory) {
   ensureDirs();
 
   // Determine correct path: project level takes precedence
-  const { scope, path: mdPath } = getCommandWritePath(commandName, workingDirectory);
+  const { scope, path: mdPath } = getCommandWritePath(
+    commandName,
+    workingDirectory,
+  );
   const mdExists = mdPath && fs.existsSync(mdPath);
 
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'command', commandName);
+  const jsonSource = getJsonEntrySource(layers, "command", commandName);
   const jsonSection = jsonSource.section;
-  const hasJsonFields = jsonSource.exists && jsonSection && Object.keys(jsonSection).length > 0;
+  const hasJsonFields =
+    jsonSource.exists && jsonSection && Object.keys(jsonSection).length > 0;
   const jsonTarget = jsonSource.exists
     ? { config: jsonSource.config, path: jsonSource.path }
-    : getJsonWriteTarget(layers, workingDirectory ? COMMAND_SCOPE.PROJECT : COMMAND_SCOPE.USER);
+    : getJsonWriteTarget(
+        layers,
+        workingDirectory ? COMMAND_SCOPE.PROJECT : COMMAND_SCOPE.USER,
+      );
   let config = jsonTarget.config || {};
 
   // Only create a new md file for built-in overrides (no md + no json)
@@ -1284,16 +1499,20 @@ function updateCommand(commandName, updates, workingDirectory) {
     targetScope = COMMAND_SCOPE.USER;
   }
 
-  const mdData = mdExists ? parseMdFile(mdPath) : (isBuiltinOverride ? { frontmatter: {}, body: '' } : null);
+  const mdData = mdExists
+    ? parseMdFile(mdPath)
+    : isBuiltinOverride
+      ? { frontmatter: {}, body: "" }
+      : null;
 
   let mdModified = false;
   let jsonModified = false;
   let creatingNewMd = isBuiltinOverride;
 
   for (const [field, value] of Object.entries(updates)) {
-
-    if (field === 'template') {
-      const normalizedValue = typeof value === 'string' ? value : (value == null ? '' : String(value));
+    if (field === "template") {
+      const normalizedValue =
+        typeof value === "string" ? value : value == null ? "" : String(value);
 
       if (mdExists || creatingNewMd) {
         if (mdData) {
@@ -1304,7 +1523,9 @@ function updateCommand(commandName, updates, workingDirectory) {
       } else if (isPromptFileReference(jsonSection?.template)) {
         const templateFilePath = resolvePromptFilePath(jsonSection.template);
         if (!templateFilePath) {
-          throw new Error(`Invalid template file reference for command ${commandName}`);
+          throw new Error(
+            `Invalid template file reference for command ${commandName}`,
+          );
         }
         writePromptFile(templateFilePath, normalizedValue);
         continue;
@@ -1360,54 +1581,72 @@ function updateCommand(commandName, updates, workingDirectory) {
     writeConfig(config, jsonTarget.path || CONFIG_FILE);
   }
 
-  console.log(`Updated command: ${commandName} (scope: ${targetScope}, md: ${mdModified}, json: ${jsonModified})`);
+  console.log(
+    `Updated command: ${commandName} (scope: ${targetScope}, md: ${mdModified}, json: ${jsonModified})`,
+  );
 }
 
 function getProviderSources(providerId, workingDirectory) {
   const layers = readConfigLayers(workingDirectory);
   const { userConfig, projectConfig, customConfig, paths } = layers;
 
-  const customProviders = isPlainObject(customConfig?.provider) ? customConfig.provider : {};
-  const customProvidersAlias = isPlainObject(customConfig?.providers) ? customConfig.providers : {};
-  const projectProviders = isPlainObject(projectConfig?.provider) ? projectConfig.provider : {};
-  const projectProvidersAlias = isPlainObject(projectConfig?.providers) ? projectConfig.providers : {};
-  const userProviders = isPlainObject(userConfig?.provider) ? userConfig.provider : {};
-  const userProvidersAlias = isPlainObject(userConfig?.providers) ? userConfig.providers : {};
+  const customProviders = isPlainObject(customConfig?.provider)
+    ? customConfig.provider
+    : {};
+  const customProvidersAlias = isPlainObject(customConfig?.providers)
+    ? customConfig.providers
+    : {};
+  const projectProviders = isPlainObject(projectConfig?.provider)
+    ? projectConfig.provider
+    : {};
+  const projectProvidersAlias = isPlainObject(projectConfig?.providers)
+    ? projectConfig.providers
+    : {};
+  const userProviders = isPlainObject(userConfig?.provider)
+    ? userConfig.provider
+    : {};
+  const userProvidersAlias = isPlainObject(userConfig?.providers)
+    ? userConfig.providers
+    : {};
 
   const customExists =
-    (customProviders && Object.prototype.hasOwnProperty.call(customProviders, providerId)) ||
-    (customProvidersAlias && Object.prototype.hasOwnProperty.call(customProvidersAlias, providerId));
+    (customProviders &&
+      Object.prototype.hasOwnProperty.call(customProviders, providerId)) ||
+    (customProvidersAlias &&
+      Object.prototype.hasOwnProperty.call(customProvidersAlias, providerId));
   const projectExists =
-    (projectProviders && Object.prototype.hasOwnProperty.call(projectProviders, providerId)) ||
-    (projectProvidersAlias && Object.prototype.hasOwnProperty.call(projectProvidersAlias, providerId));
+    (projectProviders &&
+      Object.prototype.hasOwnProperty.call(projectProviders, providerId)) ||
+    (projectProvidersAlias &&
+      Object.prototype.hasOwnProperty.call(projectProvidersAlias, providerId));
   const userExists =
-    (userProviders && Object.prototype.hasOwnProperty.call(userProviders, providerId)) ||
-    (userProvidersAlias && Object.prototype.hasOwnProperty.call(userProvidersAlias, providerId));
+    (userProviders &&
+      Object.prototype.hasOwnProperty.call(userProviders, providerId)) ||
+    (userProvidersAlias &&
+      Object.prototype.hasOwnProperty.call(userProvidersAlias, providerId));
 
   return {
-    sources: {
-      auth: { exists: false },
-      user: { exists: userExists, path: paths.userPath },
-      project: { exists: projectExists, path: paths.projectPath || null },
-      custom: { exists: customExists, path: paths.customPath }
-    }
+    auth: { exists: false },
+    user: { exists: userExists, path: paths.userPath },
+    project: { exists: projectExists, path: paths.projectPath || null },
+    custom: { exists: customExists, path: paths.customPath },
   };
 }
 
-function removeProviderConfig(providerId, workingDirectory, scope = 'user') {
-  if (!providerId || typeof providerId !== 'string') {
-    throw new Error('Provider ID is required');
+function removeProviderConfig(providerId, workingDirectory, scope = "user") {
+  if (!providerId || typeof providerId !== "string") {
+    throw new Error("Provider ID is required");
   }
 
   const layers = readConfigLayers(workingDirectory);
   let targetPath = layers.paths.userPath;
 
-  if (scope === 'project') {
+  if (scope === "project") {
     if (!workingDirectory) {
-      throw new Error('Working directory is required for project scope');
+      throw new Error("Working directory is required for project scope");
     }
     targetPath = layers.paths.projectPath || targetPath;
-  } else if (scope === 'custom') {
+  } else if (scope === "custom") {
     if (!layers.paths.customPath) {
       return false;
     }
@@ -1415,10 +1654,18 @@ function removeProviderConfig(providerId, workingDirectory, scope = 'user') {
   }
 
   const targetConfig = getConfigForPath(layers, targetPath);
-  const providerConfig = isPlainObject(targetConfig.provider) ? targetConfig.provider : {};
-  const providersConfig = isPlainObject(targetConfig.providers) ? targetConfig.providers : {};
-  const removedProvider = providerConfig && Object.prototype.hasOwnProperty.call(providerConfig, providerId);
-  const removedProviders = providersConfig && Object.prototype.hasOwnProperty.call(providersConfig, providerId);
+  const providerConfig = isPlainObject(targetConfig.provider)
+    ? targetConfig.provider
+    : {};
+  const providersConfig = isPlainObject(targetConfig.providers)
+    ? targetConfig.providers
+    : {};
+  const removedProvider =
+    providerConfig &&
+    Object.prototype.hasOwnProperty.call(providerConfig, providerId);
+  const removedProviders =
+    providersConfig &&
+    Object.prototype.hasOwnProperty.call(providersConfig, providerId);
 
   if (!removedProvider && !removedProviders) {
     return false;
@@ -1470,7 +1717,7 @@ function deleteCommand(commandName, workingDirectory) {
 
   // Also check json config (highest precedence entry only)
   const layers = readConfigLayers(workingDirectory);
-  const jsonSource = getJsonEntrySource(layers, 'command', commandName);
+  const jsonSource = getJsonEntrySource(layers, "command", commandName);
   if (jsonSource.exists && jsonSource.config && jsonSource.path) {
     if (!jsonSource.config.command) jsonSource.config.command = {};
     delete jsonSource.config.command[commandName];
@@ -1491,123 +1738,145 @@ function deleteCommand(commandName, workingDirectory) {
  */
 function discoverSkills(workingDirectory) {
   const skills = new Map();
-  
+
   // Helper to add skill if not already found (first found wins by priority)
   const addSkill = (name, skillPath, scope, source) => {
     if (!skills.has(name)) {
       skills.set(name, { name, path: skillPath, scope, source });
     }
   };
-  
+
   // 1. Project level .opencode/skills/ (highest priority)
   if (workingDirectory) {
-    const projectSkillDir = path.join(workingDirectory, '.opencode', 'skills');
+    const projectSkillDir = path.join(workingDirectory, ".opencode", "skills");
     if (fs.existsSync(projectSkillDir)) {
       const entries = fs.readdirSync(projectSkillDir, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isDirectory()) {
-          const skillMdPath = path.join(projectSkillDir, entry.name, 'SKILL.md');
+          const skillMdPath = path.join(
+            projectSkillDir,
+            entry.name,
+            "SKILL.md",
+          );
           if (fs.existsSync(skillMdPath)) {
-            addSkill(entry.name, skillMdPath, SKILL_SCOPE.PROJECT, 'opencode');
+            addSkill(entry.name, skillMdPath, SKILL_SCOPE.PROJECT, "opencode");
           }
         }
       }
     }
 
-    const legacyProjectSkillDir = path.join(workingDirectory, '.opencode', 'skill');
+    const legacyProjectSkillDir = path.join(
+      workingDirectory,
+      ".opencode",
+      "skill",
+    );
     if (fs.existsSync(legacyProjectSkillDir)) {
-      const entries = fs.readdirSync(legacyProjectSkillDir, { withFileTypes: true });
+      const entries = fs.readdirSync(legacyProjectSkillDir, {
+        withFileTypes: true,
+      });
       for (const entry of entries) {
         if (entry.isDirectory()) {
-          const skillMdPath = path.join(legacyProjectSkillDir, entry.name, 'SKILL.md');
+          const skillMdPath = path.join(
+            legacyProjectSkillDir,
+            entry.name,
+            "SKILL.md",
+          );
           if (fs.existsSync(skillMdPath)) {
-            addSkill(entry.name, skillMdPath, SKILL_SCOPE.PROJECT, 'opencode');
+            addSkill(entry.name, skillMdPath, SKILL_SCOPE.PROJECT, "opencode");
           }
         }
       }
     }
-    
+
     // 2. Claude-compatible .claude/skills/
-    const claudeSkillDir = path.join(workingDirectory, '.claude', 'skills');
+    const claudeSkillDir = path.join(workingDirectory, ".claude", "skills");
     if (fs.existsSync(claudeSkillDir)) {
       const entries = fs.readdirSync(claudeSkillDir, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isDirectory()) {
-          const skillMdPath = path.join(claudeSkillDir, entry.name, 'SKILL.md');
+          const skillMdPath = path.join(claudeSkillDir, entry.name, "SKILL.md");
           if (fs.existsSync(skillMdPath)) {
-            addSkill(entry.name, skillMdPath, SKILL_SCOPE.PROJECT, 'claude');
+            addSkill(entry.name, skillMdPath, SKILL_SCOPE.PROJECT, "claude");
           }
         }
       }
     }
   }
-  
+
   // 3. User level ~/.config/opencode/skills/
   if (fs.existsSync(SKILL_DIR)) {
     const entries = fs.readdirSync(SKILL_DIR, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.isDirectory()) {
-        const skillMdPath = path.join(SKILL_DIR, entry.name, 'SKILL.md');
+        const skillMdPath = path.join(SKILL_DIR, entry.name, "SKILL.md");
         if (fs.existsSync(skillMdPath)) {
-          addSkill(entry.name, skillMdPath, SKILL_SCOPE.USER, 'opencode');
+          addSkill(entry.name, skillMdPath, SKILL_SCOPE.USER, "opencode");
         }
       }
     }
   }
 
-  const legacyUserSkillDir = path.join(OPENCODE_CONFIG_DIR, 'skill');
+  const legacyUserSkillDir = path.join(OPENCODE_CONFIG_DIR, "skill");
   if (fs.existsSync(legacyUserSkillDir)) {
     const entries = fs.readdirSync(legacyUserSkillDir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.isDirectory()) {
-        const skillMdPath = path.join(legacyUserSkillDir, entry.name, 'SKILL.md');
+        const skillMdPath = path.join(
+          legacyUserSkillDir,
+          entry.name,
+          "SKILL.md",
+        );
         if (fs.existsSync(skillMdPath)) {
-          addSkill(entry.name, skillMdPath, SKILL_SCOPE.USER, 'opencode');
+          addSkill(entry.name, skillMdPath, SKILL_SCOPE.USER, "opencode");
         }
       }
     }
   }
-  
+
   return Array.from(skills.values());
 }
 
 function getSkillSources(skillName, workingDirectory) {
   // Check all possible locations
-  const projectPath = workingDirectory ? getProjectSkillPath(workingDirectory, skillName) : null;
+  const projectPath = workingDirectory
+    ? getProjectSkillPath(workingDirectory, skillName)
+    : null;
   const projectExists = projectPath && fs.existsSync(projectPath);
   const projectDir = projectExists ? path.dirname(projectPath) : null;
-  
-  const claudePath = workingDirectory ? getClaudeSkillPath(workingDirectory, skillName) : null;
+
+  const claudePath = workingDirectory
+    ? getClaudeSkillPath(workingDirectory, skillName)
+    : null;
   const claudeExists = claudePath && fs.existsSync(claudePath);
   const claudeDir = claudeExists ? path.dirname(claudePath) : null;
-  
+
   const userPath = getUserSkillPath(skillName);
   const userExists = fs.existsSync(userPath);
   const userDir = userExists ? path.dirname(userPath) : null;
-  
+
   // Determine which md file to use (priority: project > claude > user)
   let mdPath = null;
   let mdScope = null;
   let mdSource = null;
   let mdDir = null;
-  
+
   if (projectExists) {
     mdPath = projectPath;
     mdScope = SKILL_SCOPE.PROJECT;
-    mdSource = 'opencode';
+    mdSource = "opencode";
     mdDir = projectDir;
   } else if (claudeExists) {
     mdPath = claudePath;
     mdScope = SKILL_SCOPE.PROJECT;
-    mdSource = 'claude';
+    mdSource = "claude";
     mdDir = claudeDir;
   } else if (userExists) {
     mdPath = userPath;
     mdScope = SKILL_SCOPE.USER;
-    mdSource = 'opencode';
+    mdSource = "opencode";
     mdDir = userDir;
   }
-  
+
   const mdExists = !!mdPath;
 
   const sources = {
@@ -1618,37 +1887,37 @@ function getSkillSources(skillName, workingDirectory) {
       scope: mdScope,
       source: mdSource,
       fields: [],
-      supportingFiles: []
+      supportingFiles: [],
     },
     // Additional info about all locations
     projectMd: {
       exists: projectExists,
       path: projectPath,
-      dir: projectDir
+      dir: projectDir,
     },
     claudeMd: {
       exists: claudeExists,
       path: claudePath,
-      dir: claudeDir
+      dir: claudeDir,
     },
     userMd: {
       exists: userExists,
       path: userPath,
-      dir: userDir
-    }
+      dir: userDir,
+    },
   };
 
   if (mdExists && mdDir) {
     const { frontmatter, body } = parseMdFile(mdPath);
     sources.md.fields = Object.keys(frontmatter);
     // Include actual content values
-    sources.md.description = frontmatter.description || '';
+    sources.md.description = frontmatter.description || "";
     sources.md.name = frontmatter.name || skillName;
     if (body) {
-      sources.md.fields.push('instructions');
+      sources.md.fields.push("instructions");
       sources.md.instructions = body;
     } else {
-      sources.md.instructions = '';
+      sources.md.instructions = "";
     }
     sources.md.supportingFiles = listSkillSupportingFiles(mdDir);
   }
@@ -1660,8 +1929,13 @@ function createSkill(skillName, config, workingDirectory, scope) {
   ensureDirs();
 
   // Validate skill name (must be lowercase alphanumeric with hyphens, max 64 chars)
-  if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/.test(skillName) || skillName.length > 64) {
-    throw new Error(`Invalid skill name "${skillName}". Must be 1-64 lowercase alphanumeric characters with hyphens, cannot start or end with hyphen.`);
+  if (
+    !/^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/.test(skillName) ||
+    skillName.length > 64
+  ) {
+    throw new Error(
+      `Invalid skill name "${skillName}". Must be 1-64 lowercase alphanumeric characters with hyphens, cannot start or end with hyphen.`,
+    );
   }
 
   // Check if skill already exists at any location
@@ -1674,7 +1948,7 @@ function createSkill(skillName, config, workingDirectory, scope) {
   let targetDir;
   let targetPath;
   let targetScope;
-  
+
   if (scope === SKILL_SCOPE.PROJECT && workingDirectory) {
     ensureProjectSkillDir(workingDirectory);
     targetDir = getProjectSkillDir(workingDirectory, skillName);
@@ -1690,18 +1964,23 @@ function createSkill(skillName, config, workingDirectory, scope) {
   fs.mkdirSync(targetDir, { recursive: true });
 
   // Extract fields - scope is only for path determination
-  const { instructions, scope: _scopeFromConfig, supportingFiles, ...frontmatter } = config;
+  const {
+    instructions,
+    scope: _scopeFromConfig,
+    supportingFiles,
+    ...frontmatter
+  } = config;
 
   // Ensure required fields
   if (!frontmatter.name) {
     frontmatter.name = skillName;
   }
   if (!frontmatter.description) {
-    throw new Error('Skill description is required');
+    throw new Error("Skill description is required");
   }
 
-  writeMdFile(targetPath, frontmatter, instructions || '');
-  
+  writeMdFile(targetPath, frontmatter, instructions || "");
+
   // Write supporting files if provided
   if (supportingFiles && Array.isArray(supportingFiles)) {
     for (const file of supportingFiles) {
@@ -1710,8 +1989,10 @@ function createSkill(skillName, config, workingDirectory, scope) {
       }
     }
   }
-  
-  console.log(`Created new skill: ${skillName} (scope: ${targetScope}, path: ${targetPath})`);
+
+  console.log(
+    `Created new skill: ${skillName} (scope: ${targetScope}, path: ${targetPath})`,
+  );
 }
 
 function updateSkill(skillName, updates, workingDirectory) {
@@ -1722,7 +2003,7 @@ function updateSkill(skillName, updates, workingDirectory) {
   if (!existing.path) {
     throw new Error(`Skill "${skillName}" not found`);
   }
-  
+
   const mdPath = existing.path;
   const mdDir = path.dirname(mdPath);
   const mdData = parseMdFile(mdPath);
@@ -1731,18 +2012,19 @@ function updateSkill(skillName, updates, workingDirectory) {
 
   for (const [field, value] of Object.entries(updates)) {
     // Skip scope field - it's metadata only
-    if (field === 'scope') {
+    if (field === "scope") {
       continue;
     }
-    
-    if (field === 'instructions') {
-      const normalizedValue = typeof value === 'string' ? value : (value == null ? '' : String(value));
+
+    if (field === "instructions") {
+      const normalizedValue =
+        typeof value === "string" ? value : value == null ? "" : String(value);
       mdData.body = normalizedValue;
       mdModified = true;
       continue;
     }
 
-    if (field === 'supportingFiles') {
+    if (field === "supportingFiles") {
       // Handle supporting files updates
       if (Array.isArray(value)) {
         for (const file of value) {
@@ -1772,7 +2054,7 @@ function deleteSkill(skillName, workingDirectory) {
   let deleted = false;
 
   // Check and delete from all locations
-  
+
   // Project level .opencode/skill/
   if (workingDirectory) {
     const projectDir = getProjectSkillDir(workingDirectory, skillName);
@@ -1781,7 +2063,7 @@ function deleteSkill(skillName, workingDirectory) {
       console.log(`Deleted project-level skill directory: ${projectDir}`);
       deleted = true;
     }
-    
+
     // Claude-compat .claude/skills/ - we allow deletion here too
     const claudeDir = getClaudeSkillDir(workingDirectory, skillName);
     if (fs.existsSync(claudeDir)) {
@@ -1836,5 +2118,5 @@ export {
   CONFIG_FILE,
   AGENT_SCOPE,
   COMMAND_SCOPE,
-  SKILL_SCOPE
+  SKILL_SCOPE,
 };

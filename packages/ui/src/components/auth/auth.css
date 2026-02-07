@@ -1,0 +1,23 @@
+.auth-shell-container {
+  font-family:
+    "Inter",
+    "SF Pro Text",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "Roboto",
+    sans-serif;
+}
+
+.auth-overlay-gradient {
+  background: radial-gradient(
+    120% 140% at 50% -20%,
+    var(--surface-overlay) 0%,
+    transparent 68%
+  );
+}
+
+.auth-background-layer {
+  background-color: "var(--surface-subtle)";
+  opacity: 0.22;
+}

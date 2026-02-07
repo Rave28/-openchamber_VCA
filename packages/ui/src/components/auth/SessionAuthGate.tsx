@@ -1,61 +1,58 @@
-import React from 'react';
-import { RiLockLine, RiLockUnlockLine, RiLoader4Line } from '@remixicon/react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { isDesktopShell, isVSCodeRuntime } from '@/lib/desktop';
-import { syncDesktopSettings, initializeAppearancePreferences } from '@/lib/persistence';
-import { applyPersistedDirectoryPreferences } from '@/lib/directoryPersistence';
-import { DesktopHostSwitcherInline } from '@/components/desktop/DesktopHostSwitcher';
+import React from "react";
+import {
+  RiLockLine,
+  RiLockUnlockLine,
+  RiLoader4Line,
+  RiGoogleFill,
+} from "@remixicon/react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { isDesktopShell, isVSCodeRuntime } from "@/lib/desktop";
+import {
+  syncDesktopSettings,
+  initializeAppearancePreferences,
+} from "@/lib/persistence";
+import { applyPersistedDirectoryPreferences } from "@/lib/directoryPersistence";
+import { DesktopHostSwitcherInline } from "@/components/desktop/DesktopHostSwitcher";
+import "./auth.css";
 
-const STATUS_CHECK_ENDPOINT = '/auth/session';
+const STATUS_CHECK_ENDPOINT = "/auth/session";
 
 const fetchSessionStatus = async (): Promise<Response> => {
   return fetch(STATUS_CHECK_ENDPOINT, {
-    method: 'GET',
-    credentials: 'include',
+    method: "GET",
+    credentials: "include",
     headers: {
-      Accept: 'application/json',
+      Accept: "application/json",
     },
   });
 };
 
 const submitPassword = async (password: string): Promise<Response> => {
   return fetch(STATUS_CHECK_ENDPOINT, {
-    method: 'POST',
-    credentials: 'include',
+    method: "POST",
+    credentials: "include",
     headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+      "Content-Type": "application/json",
+      Accept: "application/json",
     },
     body: JSON.stringify({ password }),
   });
 };
 
 const AuthShell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div
-    className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background text-foreground"
-    style={{ fontFamily: '"Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif' }}
-  >
-    <div
-      className="pointer-events-none absolute inset-0 opacity-55"
-      style={{
-        background: 'radial-gradient(120% 140% at 50% -20%, var(--surface-overlay) 0%, transparent 68%)',
-      }}
-    />
-    <div
-      className="pointer-events-none absolute inset-0"
-      style={{
-        backgroundColor: 'var(--surface-subtle)',
-        opacity: 0.22,
-      }}
-    />
+  <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background text-foreground auth-shell-container">
+    <div className="pointer-events-none absolute inset-0 opacity-55 auth-overlay-gradient" />
+    <div className="pointer-events-none absolute inset-0 auth-background-layer" />
     <div className="relative z-10 flex w-full justify-center px-4 py-12 sm:px-6">
       {children}
     </div>
   </div>
 );
 
-const LoadingScreen: React.FC<{ message?: string }> = ({ message = 'Preparing workspace…' }) => (
+const LoadingScreen: React.FC<{ message?: string }> = ({
+  message = "Preparing workspace…",
+}) => (
   <AuthShell>
     <div className="w-full max-w-sm rounded-3xl border border-border/40 bg-card/90 px-6 py-5 text-center shadow-none backdrop-blur">
       <p className="typography-ui-label text-muted-foreground">{message}</p>
@@ -63,8 +60,12 @@ const LoadingScreen: React.FC<{ message?: string }> = ({ message = 'Preparing wo
   </AuthShell>
 );
 
-const ErrorScreen: React.FC<ErrorScreenProps> = ({ onRetry, errorType = 'network', retryAfter }) => {
-  const isRateLimit = errorType === 'rate-limit';
+const ErrorScreen: React.FC<ErrorScreenProps> = ({
+  onRetry,
+  errorType = "network",
+  retryAfter,
+}) => {
+  const isRateLimit = errorType === "rate-limit";
   const minutes = retryAfter ? Math.ceil(retryAfter / 60) : 1;
 
   return (
@@ -72,11 +73,11 @@ const ErrorScreen: React.FC<ErrorScreenProps> = ({ onRetry, errorType = 'network
       <div className="flex flex-col items-center gap-6 text-center">
         <div className="space-y-2">
           <h1 className="typography-ui-header font-semibold text-destructive">
-            {isRateLimit ? 'Too many attempts' : 'Unable to reach server'}
+            {isRateLimit ? "Too many attempts" : "Unable to reach server"}
           </h1>
           <p className="typography-meta text-muted-foreground max-w-xs">
             {isRateLimit
-              ? `Please wait ${minutes} minute${minutes > 1 ? 's' : ''} before trying again.`
+              ? `Please wait ${minutes} minute${minutes > 1 ? "s" : ""} before trying again.`
               : "We couldn't verify the UI session. Check that the service is running and try again."}
           </p>
         </div>
@@ -92,18 +93,23 @@ interface SessionAuthGateProps {
   children: React.ReactNode;
 }
 
-type GateState = 'pending' | 'authenticated' | 'locked' | 'error' | 'rate-limited';
+type GateState =
+  | "pending"
+  | "authenticated"
+  | "locked"
+  | "error"
+  | "rate-limited";
 
 interface ErrorScreenProps {
   onRetry: () => void;
-  errorType?: 'network' | 'rate-limit';
+  errorType?: "network" | "rate-limit";
   retryAfter?: number;
 }
 
 const getTokenFromUrl = (): string | null => {
   try {
     const params = new URLSearchParams(window.location.search);
-    return params.get('token');
+    return params.get("token");
   } catch {
     return null;
   }
@@ -112,56 +118,65 @@ const getTokenFromUrl = (): string | null => {
 const clearTokenFromUrl = () => {
   try {
     const url = new URL(window.location.href);
-    url.searchParams.delete('token');
-    window.history.replaceState({}, '', url.toString());
+    url.searchParams.delete("token");
+    window.history.replaceState({}, "", url.toString());
   } catch {
     // Ignore errors
   }
 };
 
-export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) => {
+export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({
+  children,
+}) => {
   const vscodeRuntime = React.useMemo(() => isVSCodeRuntime(), []);
   const skipAuth = vscodeRuntime;
-  const showHostSwitcher = React.useMemo(() => isDesktopShell() && !vscodeRuntime, [vscodeRuntime]);
-  const [state, setState] = React.useState<GateState>(() => (skipAuth ? 'authenticated' : 'pending'));
-  const [password, setPassword] = React.useState('');
+  const showHostSwitcher = React.useMemo(
+    () => isDesktopShell() && !vscodeRuntime,
+    [vscodeRuntime],
+  );
+  const [state, setState] = React.useState<GateState>(() =>
+    skipAuth ? "authenticated" : "pending",
+  );
+  const [password, setPassword] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [errorMessage, setErrorMessage] = React.useState('');
-  const [retryAfter, setRetryAfter] = React.useState<number | undefined>(undefined);
+  const [errorMessage, setErrorMessage] = React.useState("");
+  const [retryAfter, setRetryAfter] = React.useState<number | undefined>(
+    undefined,
+  );
   const passwordInputRef = React.useRef<HTMLInputElement | null>(null);
   const hasResyncedRef = React.useRef(skipAuth);
   const hasTriedUrlTokenRef = React.useRef(false);
 
   const checkStatus = React.useCallback(async () => {
     if (skipAuth) {
-      setState('authenticated');
+      setState("authenticated");
       return;
     }
 
-    setState((prev) => (prev === 'authenticated' ? prev : 'pending'));
+    setState((prev) => (prev === "authenticated" ? prev : "pending"));
     try {
       const response = await fetchSessionStatus();
       if (response.ok) {
-        setState('authenticated');
-        setErrorMessage('');
+        setState("authenticated");
+        setErrorMessage("");
         setRetryAfter(undefined);
         return;
       }
       if (response.status === 401) {
-        setState('locked');
+        setState("locked");
         setRetryAfter(undefined);
         return;
       }
       if (response.status === 429) {
         const data = await response.json().catch(() => ({}));
         setRetryAfter(data.retryAfter);
-        setState('rate-limited');
+        setState("rate-limited");
         return;
       }
-      setState('error');
+      setState("error");
     } catch (error) {
-      console.warn('Failed to check session status:', error);
-      setState('error');
+      console.warn("Failed to check session status:", error);
+      setState("error");
     }
   }, [skipAuth]);
 
@@ -173,13 +188,13 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
   }, [checkStatus, skipAuth]);
 
   React.useEffect(() => {
-    if (!skipAuth && state === 'locked') {
+    if (!skipAuth && state === "locked") {
       hasResyncedRef.current = false;
     }
   }, [skipAuth, state]);
 
   React.useEffect(() => {
-    if (state === 'locked' && passwordInputRef.current) {
+    if (state === "locked" && passwordInputRef.current) {
       passwordInputRef.current.focus();
       passwordInputRef.current.select();
     }
@@ -187,7 +202,12 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
 
   // Auto-login with URL token parameter
   React.useEffect(() => {
-    if (skipAuth || state !== 'locked' || hasTriedUrlTokenRef.current || isSubmitting) {
+    if (
+      skipAuth ||
+      state !== "locked" ||
+      hasTriedUrlTokenRef.current ||
+      isSubmitting
+    ) {
       return;
     }
 
@@ -201,27 +221,27 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
 
     // Auto-submit the password from URL
     setIsSubmitting(true);
-    setErrorMessage('');
+    setErrorMessage("");
 
     submitPassword(urlToken)
       .then((response) => {
         if (response.ok) {
-          setPassword('');
-          setState('authenticated');
+          setPassword("");
+          setState("authenticated");
           return;
         }
         if (response.status === 401) {
-          setErrorMessage('URL token invalid. Please enter password manually.');
-          setState('locked');
+          setErrorMessage("URL token invalid. Please enter password manually.");
+          setState("locked");
           return;
         }
-        setErrorMessage('Unexpected response from server.');
-        setState('error');
+        setErrorMessage("Unexpected response from server.");
+        setState("error");
       })
       .catch((error) => {
-        console.warn('Failed to submit URL token:', error);
-        setErrorMessage('Network error. Check connection and retry.');
-        setState('error');
+        console.warn("Failed to submit URL token:", error);
+        setErrorMessage("Network error. Check connection and retry.");
+        setState("error");
       })
       .finally(() => {
         setIsSubmitting(false);
@@ -232,7 +252,7 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
     if (skipAuth) {
       return;
     }
-    if (state === 'authenticated' && !hasResyncedRef.current) {
+    if (state === "authenticated" && !hasResyncedRef.current) {
       hasResyncedRef.current = true;
       void (async () => {
         await syncDesktopSettings();
@@ -249,53 +269,61 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
     }
 
     setIsSubmitting(true);
-    setErrorMessage('');
+    setErrorMessage("");
 
     try {
       const response = await submitPassword(password);
       if (response.ok) {
-        setPassword('');
-        setState('authenticated');
+        setPassword("");
+        setState("authenticated");
         return;
       }
 
       if (response.status === 401) {
-        setErrorMessage('Incorrect password. Try again.');
-        setState('locked');
+        setErrorMessage("Incorrect password. Try again.");
+        setState("locked");
         return;
       }
 
       if (response.status === 429) {
         const data = await response.json().catch(() => ({}));
         setRetryAfter(data.retryAfter);
-        setState('rate-limited');
+        setState("rate-limited");
         return;
       }
 
-      setErrorMessage('Unexpected response from server.');
-      setState('error');
+      setErrorMessage("Unexpected response from server.");
+      setState("error");
     } catch (error) {
-      console.warn('Failed to submit UI password:', error);
-      setErrorMessage('Network error. Check connection and retry.');
-      setState('error');
+      console.warn("Failed to submit UI password:", error);
+      setErrorMessage("Network error. Check connection and retry.");
+      setState("error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  if (state === 'pending') {
+  if (state === "pending") {
     return <LoadingScreen />;
   }
 
-  if (state === 'error') {
-    return <ErrorScreen onRetry={() => void checkStatus()} errorType="network" />;
+  if (state === "error") {
+    return (
+      <ErrorScreen onRetry={() => void checkStatus()} errorType="network" />
+    );
   }
 
-  if (state === 'rate-limited') {
-    return <ErrorScreen onRetry={() => void checkStatus()} errorType="rate-limit" retryAfter={retryAfter} />;
+  if (state === "rate-limited") {
+    return (
+      <ErrorScreen
+        onRetry={() => void checkStatus()}
+        errorType="rate-limit"
+        retryAfter={retryAfter}
+      />
+    );
   }
 
-  if (state === 'locked') {
+  if (state === "locked") {
     return (
       <AuthShell>
         <div className="flex flex-col items-center gap-6 w-full max-w-xs">
@@ -308,7 +336,11 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="w-full space-y-2" data-keyboard-avoid="true">
+          <form
+            onSubmit={handleSubmit}
+            className="w-full space-y-2"
+            data-keyboard-avoid="true"
+          >
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <RiLockLine className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/60" />
@@ -322,12 +354,14 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
                   onChange={(event) => {
                     setPassword(event.target.value);
                     if (errorMessage) {
-                      setErrorMessage('');
+                      setErrorMessage("");
                     }
                   }}
                   className="pl-10"
                   aria-invalid={Boolean(errorMessage) || undefined}
-                  aria-describedby={errorMessage ? 'oc-ui-auth-error' : undefined}
+                  aria-describedby={
+                    errorMessage ? "oc-ui-auth-error" : undefined
+                  }
                   disabled={isSubmitting}
                 />
               </div>
@@ -335,7 +369,7 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
                 type="submit"
                 size="icon"
                 disabled={!password || isSubmitting}
-                aria-label={isSubmitting ? 'Unlocking' : 'Unlock'}
+                aria-label={isSubmitting ? "Unlocking" : "Unlock"}
               >
                 {isSubmitting ? (
                   <RiLoader4Line className="h-4 w-4 animate-spin" />
@@ -345,11 +379,37 @@ export const SessionAuthGate: React.FC<SessionAuthGateProps> = ({ children }) =>
               </Button>
             </div>
             {errorMessage && (
-              <p id="oc-ui-auth-error" className="typography-meta text-destructive">
+              <p
+                id="oc-ui-auth-error"
+                className="typography-meta text-destructive"
+              >
                 {errorMessage}
               </p>
             )}
           </form>
+
+          <div className="relative w-full py-2">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-border/50" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-background px-2 text-muted-foreground">
+                Or
+              </span>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => {
+              window.location.href = "/auth/google";
+            }}
+          >
+            <RiGoogleFill className="mr-2 h-4 w-4" />
+            Sign in with Google
+          </Button>
 
           {showHostSwitcher && (
             <div className="w-full">

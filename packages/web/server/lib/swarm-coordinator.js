@@ -80,17 +80,23 @@ class SwarmCoordinator extends EventEmitter {
       try {
         await fs.mkdir(path.dirname(this.statePath), { recursive: true });
 
-        const worktreeAgents = Array.from(this.worktreeAgents.entries()).map(([worktree, agents]) => ({
-          worktree,
-          agents: Array.from(agents),
-        }));
+        const worktreeAgents = Array.from(this.worktreeAgents.entries()).map(
+          ([worktree, agents]) => ({
+            worktree,
+            agents: Array.from(agents),
+          }),
+        );
 
         const taskPartitions = Array.from(this.taskPartitions.values());
 
-        const data = JSON.stringify({
-          worktreeAgents,
-          taskPartitions,
-        }, null, 2);
+        const data = JSON.stringify(
+          {
+            worktreeAgents,
+            taskPartitions,
+          },
+          null,
+          2,
+        );
 
         await fs.writeFile(this.statePath, data, "utf8");
 
@@ -108,7 +114,10 @@ class SwarmCoordinator extends EventEmitter {
     if (!this.isDirty) {
       this.isDirty = true;
       this.persistToDisk().catch((err) => {
-        console.error("[swarm-coordinator] Background persistence failed:", err);
+        console.error(
+          "[swarm-coordinator] Background persistence failed:",
+          err,
+        );
       });
     }
   }
@@ -123,7 +132,9 @@ class SwarmCoordinator extends EventEmitter {
     this.worktreeAgents.get(normalizedWorktree).add(agentId);
 
     this.markDirty();
-    console.log(`[swarm-coordinator] Agent ${agentId} registered for worktree: ${normalizedWorktree}`);
+    console.log(
+      `[swarm-coordinator] Agent ${agentId} registered for worktree: ${normalizedWorktree}`,
+    );
 
     this.publish("spawn", {
       agentId,
@@ -184,7 +195,10 @@ class SwarmCoordinator extends EventEmitter {
         try {
           handler(message);
         } catch (error) {
-          console.error(`[swarm-coordinator] Subscriber error for ${messageType}:`, error);
+          console.error(
+            `[swarm-coordinator] Subscriber error for ${messageType}:`,
+            error,
+          );
         }
       }
     }
@@ -194,7 +208,11 @@ class SwarmCoordinator extends EventEmitter {
     return message;
   }
 
-  async createBarrier(barrierId, expectedAgents, timeoutMs = BARRIER_TIMEOUT_MS) {
+  async createBarrier(
+    barrierId,
+    expectedAgents,
+    timeoutMs = BARRIER_TIMEOUT_MS,
+  ) {
     if (this.activeBarriers.has(barrierId)) {
       throw new Error(`Barrier ${barrierId} already exists`);
     }
@@ -223,7 +241,9 @@ class SwarmCoordinator extends EventEmitter {
 
     barrier.timeoutHandle = timeoutHandle;
 
-    console.log(`[swarm-coordinator] Barrier ${barrierId} created, waiting for ${expectedAgents.length} agents`);
+    console.log(
+      `[swarm-coordinator] Barrier ${barrierId} created, waiting for ${expectedAgents.length} agents`,
+    );
 
     this.publish("barrier_sync", {
       barrierId,
@@ -242,19 +262,27 @@ class SwarmCoordinator extends EventEmitter {
     }
 
     if (barrier.completed) {
-      console.warn(`[swarm-coordinator] Barrier ${barrierId} already completed`);
+      console.warn(
+        `[swarm-coordinator] Barrier ${barrierId} already completed`,
+      );
       return { success: false, error: "already_completed" };
     }
 
     barrier.readyAgents.add(agentId);
 
-    console.log(`[swarm-coordinator] Agent ${agentId} reached barrier ${barrierId} (${barrier.readyAgents.size}/${barrier.expectedAgents.length})`);
+    console.log(
+      `[swarm-coordinator] Agent ${agentId} reached barrier ${barrierId} (${barrier.readyAgents.size}/${barrier.expectedAgents.length})`,
+    );
 
     if (barrier.readyAgents.size === barrier.expectedAgents.length) {
       this.completeBarrier(barrierId, true);
     }
 
-    return { success: true, readyCount: barrier.readyAgents.size, totalCount: barrier.expectedAgents.length };
+    return {
+      success: true,
+      readyCount: barrier.readyAgents.size,
+      totalCount: barrier.expectedAgents.length,
+    };
   }
 
   completeBarrier(barrierId, success, reason = null) {
@@ -293,10 +321,16 @@ class SwarmCoordinator extends EventEmitter {
       reason,
     });
 
-    console.log(`[swarm-coordinator] Barrier ${barrierId} ${success ? "completed" : "failed"}`);
+    console.log(
+      `[swarm-coordinator] Barrier ${barrierId} ${success ? "completed" : "failed"}`,
+    );
   }
 
-  async conductElection(electionId, candidates) {
+  async conductElection(
+    electionId,
+    candidates,
+    timeoutMs = ELECTION_TIMEOUT_MS,
+  ) {
     if (this.activeElections.has(electionId)) {
       throw new Error(`Election ${electionId} already in progress`);
     }
@@ -320,11 +354,13 @@ class SwarmCoordinator extends EventEmitter {
 
     const timeoutHandle = setTimeout(() => {
       this.completeElection(electionId, null, "timeout");
-    }, ELECTION_TIMEOUT_MS);
+    }, timeoutMs);
 
     election.timeoutHandle = timeoutHandle;
 
-    console.log(`[swarm-coordinator] Election ${electionId} started with ${candidates.length} candidates`);
+    console.log(
+      `[swarm-coordinator] Election ${electionId} started with ${candidates.length} candidates`,
+    );
 
     this.publish("leader_election", {
       electionId,
@@ -351,7 +387,9 @@ class SwarmCoordinator extends EventEmitter {
 
     election.votes.set(voterId, candidateId);
 
-    console.log(`[swarm-coordinator] ${voterId} voted for ${candidateId} in election ${electionId}`);
+    console.log(
+      `[swarm-coordinator] ${voterId} voted for ${candidateId} in election ${electionId}`,
+    );
 
     const voteCounts = new Map();
     for (const candidate of election.votes.values()) {
@@ -359,9 +397,14 @@ class SwarmCoordinator extends EventEmitter {
     }
 
     const maxVotes = Math.max(...voteCounts.values());
-    const leaders = Array.from(voteCounts.entries()).filter(([_, count]) => count === maxVotes);
+    const leaders = Array.from(voteCounts.entries()).filter(
+      ([_, count]) => count === maxVotes,
+    );
 
-    if (leaders.length === 1 && voteCounts.get(leaders[0][0]) > Math.floor(candidates.length / 2)) {
+    if (
+      leaders.length === 1 &&
+      voteCounts.get(leaders[0][0]) > Math.floor(election.candidates.size / 2)
+    ) {
       this.completeElection(electionId, leaders[0][0]);
     }
 
@@ -403,7 +446,9 @@ class SwarmCoordinator extends EventEmitter {
       reason,
     });
 
-    console.log(`[swarm-coordinator] Election ${electionId} completed, winner: ${winner}`);
+    console.log(
+      `[swarm-coordinator] Election ${electionId} completed, winner: ${winner}`,
+    );
   }
 
   partitionTask(partitionId, task, agentCount, strategy = "round-robin") {
@@ -444,7 +489,9 @@ class SwarmCoordinator extends EventEmitter {
 
     this.markDirty();
 
-    console.log(`[swarm-coordinator] Task partitioned into ${partitions.length} parts using ${strategy}`);
+    console.log(
+      `[swarm-coordinator] Task partitioned into ${partitions.length} parts using ${strategy}`,
+    );
 
     this.publish("task_partition", {
       partitionId,
@@ -474,7 +521,10 @@ class SwarmCoordinator extends EventEmitter {
       activeBarriers: Array.from(this.activeBarriers.keys()),
       activeElections: Array.from(this.activeElections.keys()),
       worktreeCount: this.worktreeAgents.size,
-      totalAgents: Array.from(this.worktreeAgents.values()).reduce((sum, set) => sum + set.size, 0),
+      totalAgents: Array.from(this.worktreeAgents.values()).reduce(
+        (sum, set) => sum + set.size,
+        0,
+      ),
       activePartitions: Array.from(this.taskPartitions.keys()),
     };
   }

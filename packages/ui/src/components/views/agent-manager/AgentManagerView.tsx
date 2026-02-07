@@ -3,6 +3,7 @@ import { toast } from '@/components/ui';
 import { AgentManagerSidebar } from './AgentManagerSidebar';
 import { AgentManagerEmptyState } from './AgentManagerEmptyState';
 import { AgentGroupDetail } from './AgentGroupDetail';
+import { useThemeSystem } from '@/contexts/useThemeSystem';
 import { cn } from '@/lib/utils';
 import { useAgentGroupsStore } from '@/stores/useAgentGroupsStore';
 import { useMultiRunStore } from '@/stores/useMultiRunStore';
@@ -10,6 +11,8 @@ import { useSessionStore } from '@/stores/useSessionStore';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { streamDebugEnabled } from '@/stores/utils/streamDebug';
+import { ActivityStream } from '@/components/agents/ActivityStream';
+import { useSwarmEventsStore } from '@/stores/useSwarmEventsStore';
 import type { CreateMultiRunParams } from '@/types/multirun';
 
 interface AgentManagerViewProps {
@@ -17,6 +20,7 @@ interface AgentManagerViewProps {
 }
 
 export const AgentManagerView: React.FC<AgentManagerViewProps> = ({ className }) => {
+  const { currentTheme } = useThemeSystem();
   const isVSCodeRuntime = Boolean(
     (typeof window !== 'undefined'
       ? (window as unknown as { __OPENCHAMBER_RUNTIME_APIS__?: { runtime?: { isVSCode?: boolean } } })
@@ -44,6 +48,18 @@ export const AgentManagerView: React.FC<AgentManagerViewProps> = ({ className })
   } = useAgentGroupsStore();
 
   const { createMultiRun, isLoading: isCreatingMultiRun } = useMultiRunStore();
+  const swarmLogs = useSwarmEventsStore((s) => s.logs);
+  const swarmLogLevelFilter = useSwarmEventsStore((s) => s.logLevelFilter);
+  const setSwarmLogLevelFilter = useSwarmEventsStore((s) => s.setLogLevelFilter);
+  const swarmError = useSwarmEventsStore((s) => s.error);
+  const clearSwarmLogs = useSwarmEventsStore((s) => s.clearLogs);
+  const startSwarmTelemetry = useSwarmEventsStore((s) => s.start);
+  const stopSwarmTelemetry = useSwarmEventsStore((s) => s.stop);
+
+  React.useEffect(() => {
+    startSwarmTelemetry();
+    return () => stopSwarmTelemetry();
+  }, [startSwarmTelemetry, stopSwarmTelemetry]);
 
   React.useEffect(() => {
     if (!isVSCodeRuntime) {
@@ -184,15 +200,45 @@ export const AgentManagerView: React.FC<AgentManagerViewProps> = ({ className })
       </div>
       
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0">
-        {selectedGroup ? (
-          <AgentGroupDetail group={selectedGroup} />
-        ) : (
-          <AgentManagerEmptyState 
-            onCreateGroup={handleCreateGroup}
-            isCreating={isCreatingMultiRun}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex-1 min-h-0">
+          {selectedGroup ? (
+            <AgentGroupDetail group={selectedGroup} />
+          ) : (
+            <AgentManagerEmptyState 
+              onCreateGroup={handleCreateGroup}
+              isCreating={isCreatingMultiRun}
+            />
+          )}
+        </div>
+        <div className="flex-shrink-0 p-3">
+          <div
+            className="flex items-center justify-between gap-2 mb-2 text-xs"
+            style={{ color: currentTheme.colors.surface.mutedForeground }}
+          >
+            <div className="truncate">
+              Telemetry: {swarmError ? `error (${swarmError})` : 'ok'}
+            </div>
+            <button
+              type="button"
+              className="px-2 py-1 rounded border"
+              onClick={clearSwarmLogs}
+              style={{
+                borderColor: currentTheme.colors.interactive.border,
+                backgroundColor: `${currentTheme.colors.surface.muted}30`,
+                color: currentTheme.colors.surface.mutedForeground,
+              }}
+            >
+              Clear
+            </button>
+          </div>
+          <ActivityStream
+            logs={swarmLogs}
+            logLevelFilter={swarmLogLevelFilter}
+            onLogLevelChange={setSwarmLogLevelFilter}
+            maxHeight="220px"
           />
-        )}
+        </div>
       </div>
     </div>
   );

@@ -7,6 +7,9 @@ import { promisify } from "util";
 
 const fsp = fs.promises;
 const execFileAsync = promisify(execFile);
+
+const GIT_CHECK_CACHE_TTL_MS = 10000;
+const isGitRepoCache = new Map();
 const gpgconfCandidates = [
   "gpgconf",
   "/opt/homebrew/bin/gpgconf",
@@ -164,12 +167,29 @@ const cleanBranchName = (branch) => {
 
 export async function isGitRepository(directory) {
   const directoryPath = normalizeDirectoryPath(directory);
-  if (!directoryPath || !fs.existsSync(directoryPath)) {
+  if (!directoryPath) {
     return false;
   }
 
-  const gitDir = path.join(directoryPath, ".git");
-  return fs.existsSync(gitDir);
+  const resolved = resolveDirectoryCandidate(directoryPath);
+  if (!resolved) {
+    return false;
+  }
+
+  const cached = isGitRepoCache.get(resolved);
+  if (cached && Date.now() - cached.timestamp < GIT_CHECK_CACHE_TTL_MS) {
+    return cached.result;
+  }
+
+  if (!fs.existsSync(resolved)) {
+    return false;
+  }
+
+  const gitDir = path.join(resolved, ".git");
+  const result = fs.existsSync(gitDir);
+
+  isGitRepoCache.set(resolved, { result, timestamp: Date.now() });
+  return result;
 }
 
 export async function ensureOpenChamberIgnored(directory) {

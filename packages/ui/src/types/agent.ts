@@ -1,4 +1,9 @@
-export type AgentStatus = 'pending' | 'active' | 'completed' | 'failed' | 'terminating';
+export type AgentStatus =
+  | "pending"
+  | "active"
+  | "completed"
+  | "failed"
+  | "terminating";
 
 export interface AgentData {
   id: string;
@@ -21,10 +26,16 @@ export interface AgentData {
       memory?: number;
       cpu?: number;
     };
-    [key: string]: string | number | boolean | null | undefined | {
-      memory?: number;
-      cpu?: number;
-    };
+    [key: string]:
+      | string
+      | number
+      | boolean
+      | null
+      | undefined
+      | {
+          memory?: number;
+          cpu?: number;
+        };
   };
 }
 
@@ -39,9 +50,39 @@ export interface AgentStats {
 
 export interface LogEntry {
   timestamp: number;
-  level: 'info' | 'warn' | 'error';
+  level: "info" | "warn" | "error";
   message: string;
   data?: Record<string, unknown>;
 }
 
-export type LogLevelFilter = 'all' | 'info' | 'warn' | 'error';
+export type LogLevelFilter = "all" | "info" | "warn" | "error";
+
+export interface MissionData {
+  id: string;
+  name: string;
+  task: string;
+  projectDirectory: string;
+  status: "pending" | "active" | "completed" | "failed" | "cancelled";
+  tasks: SwarmTaskData[];
+  createdAt: number;
+  updatedAt: number;
+  routingMode: "auto" | "manual";
+  providersAllowed?: string[];
+}
+
+export interface SwarmTaskData {
+  id: string;
+  missionId: string;
+  role: "planner" | "executor" | "verifier" | "integrator";
+  status: "pending" | "active" | "completed" | "failed";
+  providerId?: string;
+  costEstimate?: number;
+  resultBundleId?: string;
+  createdAt: number;
+  updatedAt: number;
+  escalation?: {
+    suggestedProviderId: string;
+    reason: string;
+    strategy: string;
+  };
+}

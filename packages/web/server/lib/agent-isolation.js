@@ -3,7 +3,13 @@ import { EventEmitter } from "events";
 import path from "path";
 import fs from "fs/promises";
 import os from "os";
-import { spawn as spawnWorktreeAgent, startAgentProcess, terminateAgent, failAgent, completeAgent } from "./git-worktree-service.js";
+import {
+  spawnAgent as spawnWorktreeAgent,
+  startAgentProcess,
+  terminateAgent,
+  failAgent,
+  completeAgent,
+} from "./git-worktree-service.js";
 
 const AGENT_ISOLATION_LOG = path.join(
   os.homedir(),
@@ -41,7 +47,9 @@ class AgentIsolation extends EventEmitter {
 
     const activeCount = this.activeProcesses.size;
     if (activeCount >= MAX_CONCURRENT_AGENTS) {
-      throw new Error(`Maximum concurrent agents (${MAX_CONCURRENT_AGENTS}) reached`);
+      throw new Error(
+        `Maximum concurrent agents (${MAX_CONCURRENT_AGENTS}) reached`,
+      );
     }
 
     let agentId = null;
@@ -75,7 +83,12 @@ class AgentIsolation extends EventEmitter {
       this.setupProcessHandlers(agentId, childProcess);
       await this.startResourceMonitoring(agentId, childProcess);
 
-      this.emit("agent:spawned", { agentId, agentName, worktreePath, pid: childProcess.pid });
+      this.emit("agent:spawned", {
+        agentId,
+        agentName,
+        worktreePath,
+        pid: childProcess.pid,
+      });
 
       return {
         agentId,
@@ -118,6 +131,12 @@ class AgentIsolation extends EventEmitter {
 
     childProcess.once("exit", async (code, signal) => {
       clearTimeout(timeoutHandle);
+
+      // Cleanup event listeners to prevent memory leaks
+      childProcess.stdout?.removeAllListeners("data");
+      childProcess.stderr?.removeAllListeners("data");
+      childProcess.removeAllListeners("error");
+
       this.activeProcesses.delete(agentId);
       await this.stopResourceMonitoring(agentId);
 
@@ -127,10 +146,16 @@ class AgentIsolation extends EventEmitter {
         if (code === 0) {
           await completeAgent(agentId, { exitCode: 0 });
         } else {
-          await failAgent(agentId, new Error(`Process exited with code ${code}, signal: ${signal}`));
+          await failAgent(
+            agentId,
+            new Error(`Process exited with code ${code}, signal: ${signal}`),
+          );
         }
       } catch (error) {
-        console.error(`[agent-isolation] Failed to update agent ${agentId} on exit:`, error);
+        console.error(
+          `[agent-isolation] Failed to update agent ${agentId} on exit:`,
+          error,
+        );
       }
     });
 
@@ -144,7 +169,10 @@ class AgentIsolation extends EventEmitter {
       try {
         await failAgent(agentId, error);
       } catch (updateError) {
-        console.error(`[agent-isolation] Failed to update agent ${agentId} on error:`, updateError);
+        console.error(
+          `[agent-isolation] Failed to update agent ${agentId} on error:`,
+          updateError,
+        );
       }
     });
 
@@ -180,11 +208,16 @@ class AgentIsolation extends EventEmitter {
         }
 
         if (stats.memoryMB > AGENT_MEMORY_LIMIT_MB) {
-          console.warn(`[agent-isolation] Agent ${agentId} exceeded memory limit: ${stats.memoryMB}MB > ${AGENT_MEMORY_LIMIT_MB}MB`);
+          console.warn(
+            `[agent-isolation] Agent ${agentId} exceeded memory limit: ${stats.memoryMB}MB > ${AGENT_MEMORY_LIMIT_MB}MB`,
+          );
           await this.terminateAgent(agentId, "memory_limit_exceeded");
         }
       } catch (error) {
-        console.warn(`[agent-isolation] Failed to get stats for agent ${agentId}:`, error.message);
+        console.warn(
+          `[agent-isolation] Failed to get stats for agent ${agentId}:`,
+          error.message,
+        );
       }
     };
 
@@ -215,9 +248,11 @@ class AgentIsolation extends EventEmitter {
     return {
       duration: Date.now() - monitor.startTime,
       maxMemory: monitor.maxMemory,
-      avgCpu: monitor.cpuSamples.length > 0
-        ? monitor.cpuSamples.reduce((a, b) => a + b, 0) / monitor.cpuSamples.length
-        : 0,
+      avgCpu:
+        monitor.cpuSamples.length > 0
+          ? monitor.cpuSamples.reduce((a, b) => a + b, 0) /
+            monitor.cpuSamples.length
+          : 0,
     };
   }
 
@@ -233,7 +268,7 @@ class AgentIsolation extends EventEmitter {
         const execAsync = util.promisify(exec);
 
         const { stdout } = await execAsync(
-          `powershell "Get-Process -Id ${pid} | Select-Object WorkingSet, CPU | ConvertTo-Json"`
+          `powershell "Get-Process -Id ${pid} | Select-Object WorkingSet, CPU | ConvertTo-Json"`,
         );
         const data = JSON.parse(stdout);
         memoryMB = (data.WorkingSet || 0) / (1024 * 1024);
@@ -263,7 +298,10 @@ class AgentIsolation extends EventEmitter {
         }
       }
     } catch (error) {
-      console.warn(`[agent-isolation] Failed to get process stats for pid ${pid}:`, error.message);
+      console.warn(
+        `[agent-isolation] Failed to get process stats for pid ${pid}:`,
+        error.message,
+      );
     }
 
     return {
@@ -276,7 +314,9 @@ class AgentIsolation extends EventEmitter {
   async terminateAgent(agentId, reason = "user_initiated") {
     const childProcess = this.activeProcesses.get(agentId);
     if (!childProcess) {
-      console.warn(`[agent-isolation] Agent ${agentId} not found in active processes`);
+      console.warn(
+        `[agent-isolation] Agent ${agentId} not found in active processes`,
+      );
       return { success: false, reason: "not_found" };
     }
 
@@ -286,7 +326,10 @@ class AgentIsolation extends EventEmitter {
       await terminateAgent(agentId);
       return { success: true, reason };
     } catch (error) {
-      console.error(`[agent-isolation] Failed to terminate agent ${agentId}:`, error);
+      console.error(
+        `[agent-isolation] Failed to terminate agent ${agentId}:`,
+        error,
+      );
       return { success: false, reason: error.message };
     }
   }
@@ -301,19 +344,22 @@ class AgentIsolation extends EventEmitter {
       throw new Error(`Agent ${agentId} has no stdin stream`);
     }
 
-    const data = typeof message === "string" ? message : JSON.stringify(message);
+    const data =
+      typeof message === "string" ? message : JSON.stringify(message);
     childProcess.stdin.write(data + "\n");
 
     this.emit("agent:message-sent", { agentId, size: data.length });
   }
 
   getActiveAgents() {
-    return Array.from(this.activeProcesses.entries()).map(([agentId, process]) => ({
-      agentId,
-      pid: process.pid,
-      status: "active",
-      uptime: process.pid ? Date.now() : 0,
-    }));
+    return Array.from(this.activeProcesses.entries()).map(
+      ([agentId, process]) => ({
+        agentId,
+        pid: process.pid,
+        status: "active",
+        uptime: process.pid ? Date.now() : 0,
+      }),
+    );
   }
 
   async getAgentStats(agentId) {
@@ -328,8 +374,7 @@ class AgentIsolation extends EventEmitter {
     if (childProcess.pid) {
       try {
         processStats = await this.getProcessStats(childProcess.pid);
-      } catch {
-      }
+      } catch {}
     }
 
     return {
@@ -340,16 +385,18 @@ class AgentIsolation extends EventEmitter {
       maxMemory: monitor?.maxMemory || 0,
       currentMemory: processStats.memoryMB,
       currentCpu: processStats.cpuPercent,
-      avgCpu: monitor?.cpuSamples?.length > 0
-        ? monitor.cpuSamples.reduce((a, b) => a + b, 0) / monitor.cpuSamples.length
-        : 0,
+      avgCpu:
+        monitor?.cpuSamples?.length > 0
+          ? monitor.cpuSamples.reduce((a, b) => a + b, 0) /
+            monitor.cpuSamples.length
+          : 0,
     };
   }
 
   async getAllAgentStats() {
     const agentIds = Array.from(this.activeProcesses.keys());
     const stats = await Promise.all(
-      agentIds.map((id) => this.getAgentStats(id))
+      agentIds.map((id) => this.getAgentStats(id)),
     );
     return stats.filter(Boolean);
   }
@@ -361,13 +408,18 @@ class AgentIsolation extends EventEmitter {
       try {
         await this.terminateAgent(agentId, "shutdown");
       } catch (error) {
-        console.error(`[agent-isolation] Failed to cleanup agent ${agentId}:`, error);
+        console.error(
+          `[agent-isolation] Failed to cleanup agent ${agentId}:`,
+          error,
+        );
       }
     }
 
     for (const agentId of agentIds) {
       await this.stopResourceMonitoring(agentId);
     }
+
+    this.activeProcesses.clear();
 
     return { cleaned: agentIds.length };
   }

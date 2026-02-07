@@ -1,10 +1,26 @@
 import React from "react";
-import { RiAlertLine, RiGitBranchLine, RiUserLine, RiRobotLine, RiBrainLine } from "@remixicon/react";
+import {
+  RiAlertLine,
+  RiGitBranchLine,
+  RiUserLine,
+  RiRobotLine,
+  RiBrainLine,
+} from "@remixicon/react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import type { AgentSpawnConfig, AgentType, BranchNamingStrategy } from "@/stores/agentStore";
+import type {
+  AgentSpawnConfig,
+  AgentType,
+  BranchNamingStrategy,
+} from "@/stores/agentStore";
 import { useSkillsCatalogStore } from "@/stores/useSkillsCatalogStore";
 
 interface AgentConfigFormProps {
@@ -13,23 +29,50 @@ interface AgentConfigFormProps {
   errors?: Record<string, string>;
 }
 
-const AGENT_TYPE_OPTIONS: { value: AgentType; label: string; icon: React.ReactNode }[] = [
-  { value: "subagent", label: "Subagent", icon: <RiRobotLine className="size-4" /> },
-  { value: "specialist", label: "Specialist", icon: <RiBrainLine className="size-4" /> },
-  { value: "autonomous", label: "Autonomous", icon: <RiUserLine className="size-4" /> },
+const AGENT_TYPE_OPTIONS: {
+  value: AgentType;
+  label: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    value: "subagent",
+    label: "Subagent",
+    icon: <RiRobotLine className="size-4" />,
+  },
+  {
+    value: "specialist",
+    label: "Specialist",
+    icon: <RiBrainLine className="size-4" />,
+  },
+  {
+    value: "autonomous",
+    label: "Autonomous",
+    icon: <RiUserLine className="size-4" />,
+  },
 ];
 
-const BRANCH_NAMING_OPTIONS: { value: BranchNamingStrategy; label: string }[] = [
-  { value: "auto", label: "Auto (agent/task-hash)" },
-  { value: "prefix", label: "Prefix (custom/task)" },
-  { value: "custom", label: "Custom (full branch name)" },
-];
+const BRANCH_NAMING_OPTIONS: { value: BranchNamingStrategy; label: string }[] =
+  [
+    { value: "auto", label: "Auto (agent/task-hash)" },
+    { value: "prefix", label: "Prefix (custom/task)" },
+    { value: "custom", label: "Custom (full branch name)" },
+  ];
 
-export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({ config, onChange, errors }) => {
+export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({
+  config,
+  onChange,
+  errors,
+}) => {
   const { itemsBySource, selectedSourceId } = useSkillsCatalogStore();
-  const skills = React.useMemo(() => itemsBySource[selectedSourceId || ""] || [], [itemsBySource, selectedSourceId]);
+  const skills = React.useMemo(
+    () => itemsBySource[selectedSourceId || ""] || [],
+    [itemsBySource, selectedSourceId],
+  );
 
-  const handleChange = <K extends keyof AgentSpawnConfig>(key: K, value: AgentSpawnConfig[K]) => {
+  const handleChange = <K extends keyof AgentSpawnConfig>(
+    key: K,
+    value: AgentSpawnConfig[K],
+  ) => {
     onChange({ ...config, [key]: value });
   };
 
@@ -87,6 +130,35 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({ config, onChan
 
       <div className="flex flex-col gap-2">
         <label className="typography-ui-label text-foreground flex items-center gap-1.5">
+          <RiBrainLine className="size-4" />
+          Model Selection
+        </label>
+        <Select
+          value={config.providerId || "auto"}
+          onValueChange={(value) =>
+            handleChange("providerId", value === "auto" ? undefined : value)
+          }
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="Auto (Router Decides)" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="auto">Auto (Router Decides)</SelectItem>
+            <SelectItem value="swarm-collaborative">
+              Swarm Collaborative
+            </SelectItem>
+            <SelectItem value="auto-multiple">Auto Multiple Agent</SelectItem>
+            <SelectItem value="claude-3-5-sonnet">Claude 3.5 Sonnet</SelectItem>
+            <SelectItem value="claude-3-5-haiku">Claude 3.5 Haiku</SelectItem>
+            <SelectItem value="gpt-4o">GPT-4o</SelectItem>
+            <SelectItem value="gpt-4o-mini">GPT-4o Mini</SelectItem>
+            <SelectItem value="o1-preview">o1 Preview</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label className="typography-ui-label text-foreground flex items-center gap-1.5">
           Task Description
         </label>
         <Textarea
@@ -112,7 +184,9 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({ config, onChan
         </label>
         <Select
           value={config.branchNamingStrategy}
-          onValueChange={(value: BranchNamingStrategy) => handleChange("branchNamingStrategy", value)}
+          onValueChange={(value: BranchNamingStrategy) =>
+            handleChange("branchNamingStrategy", value)
+          }
         >
           <SelectTrigger>
             <SelectValue />
@@ -127,10 +201,13 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({ config, onChan
         </Select>
       </div>
 
-      {(config.branchNamingStrategy === "prefix" || config.branchNamingStrategy === "custom") && (
+      {(config.branchNamingStrategy === "prefix" ||
+        config.branchNamingStrategy === "custom") && (
         <div className="flex flex-col gap-2">
           <label className="typography-ui-label text-foreground">
-            {config.branchNamingStrategy === "prefix" ? "Branch Prefix" : "Custom Branch Name"}
+            {config.branchNamingStrategy === "prefix"
+              ? "Branch Prefix"
+              : "Custom Branch Name"}
           </label>
           <Input
             value={config.customBranchPrefix || ""}
@@ -153,7 +230,12 @@ export const AgentConfigForm: React.FC<AgentConfigFormProps> = ({ config, onChan
           min={1}
           max={10}
           value={config.parallelAgents}
-          onChange={(e) => handleChange("parallelAgents", Math.max(1, Math.min(10, parseInt(e.target.value) || 1)))}
+          onChange={(e) =>
+            handleChange(
+              "parallelAgents",
+              Math.max(1, Math.min(10, parseInt(e.target.value) || 1)),
+            )
+          }
         />
       </div>
 

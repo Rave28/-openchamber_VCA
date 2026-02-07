@@ -4,6 +4,8 @@ import os from "os";
 import crypto from "crypto";
 import { spawn } from "child_process";
 import { getWorktrees, addWorktree, removeWorktree } from "./git-service.js";
+import { emitSwarmEvent } from "./swarm/event-log.js";
+import { SWARM_EVENT_TYPES } from "./swarm/types.js";
 
 const AGENT_STATUS = {
   PENDING: "pending",
@@ -22,6 +24,11 @@ const WORKTREE_STATE_FILE = path.join(
 let stateCache = null;
 let stateCacheTimestamp = 0;
 const STATE_CACHE_TTL = 5000;
+
+export const resetAgentsCache = () => {
+  stateCache = null;
+  stateCacheTimestamp = 0;
+};
 
 const readState = async () => {
   const now = Date.now();
@@ -130,6 +137,8 @@ export const spawnAgent = async (params) => {
     task,
     branchName,
     baseBranch = "main",
+    missionId = null,
+    providerId = null,
   } = params;
 
   if (!projectDirectory) {
@@ -175,9 +184,12 @@ export const spawnAgent = async (params) => {
     task: task || null,
     processId: null,
     createdAt: timestamp,
+    updatedAt: timestamp,
     startedAt: null,
     completedAt: null,
     error: null,
+    missionId,
+    providerId,
   };
 
   try {
@@ -206,9 +218,28 @@ export const spawnAgent = async (params) => {
       startedAt: Date.now(),
     });
 
+    agent.status = AGENT_STATUS.ACTIVE;
+    agent.startedAt = Date.now();
+
     console.log(
       `[git-worktree-service] Agent spawned: ${agentId} (${agentName}) on branch ${finalBranchName}`,
     );
+
+    void emitSwarmEvent({
+      type: SWARM_EVENT_TYPES.AGENT_SPAWNED,
+      timestamp: Date.now(),
+      properties: {
+        agentId: agent.id,
+        name: agent.name,
+        type: agent.type,
+        projectDirectory: agent.projectDirectory,
+        worktreePath: agent.worktreePath,
+        branchName: agent.branchName,
+        baseBranch: agent.baseBranch,
+        missionId: agent.missionId,
+        providerId: agent.providerId,
+      },
+    });
 
     return agent;
   } catch (error) {
@@ -243,6 +274,7 @@ export const updateAgent = async (agentId, updates) => {
     state.agents[agentIndex] = {
       ...state.agents[agentIndex],
       ...updates,
+      updatedAt: Date.now(),
     };
 
     await writeState(state);
@@ -251,11 +283,24 @@ export const updateAgent = async (agentId, updates) => {
 };
 
 export const completeAgent = async (agentId, result = null) => {
-  return updateAgent(agentId, {
+  const agent = await updateAgent(agentId, {
     status: AGENT_STATUS.COMPLETED,
     completedAt: Date.now(),
     result,
   });
+
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.AGENT_COMPLETED,
+    timestamp: Date.now(),
+    properties: {
+      agentId: agent.id,
+      projectDirectory: agent.projectDirectory,
+      worktreePath: agent.worktreePath,
+      branchName: agent.branchName,
+    },
+  });
+
+  return agent;
 };
 
 export const failAgent = async (agentId, error) => {
@@ -282,6 +327,18 @@ export const failAgent = async (agentId, error) => {
       cleanupError,
     );
   }
+
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.AGENT_FAILED,
+    timestamp: Date.now(),
+    properties: {
+      agentId: agent.id,
+      projectDirectory: agent.projectDirectory,
+      worktreePath: agent.worktreePath,
+      branchName: agent.branchName,
+      error: error?.message || String(error),
+    },
+  });
 };
 
 export const terminateAgent = async (agentId) => {
@@ -318,6 +375,18 @@ export const terminateAgent = async (agentId) => {
   });
 
   console.log(`[git-worktree-service] Agent terminated: ${agentId}`);
+
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.AGENT_TERMINATED,
+    timestamp: Date.now(),
+    properties: {
+      agentId: agent.id,
+      projectDirectory: agent.projectDirectory,
+      worktreePath: agent.worktreePath,
+      branchName: agent.branchName,
+    },
+  });
+
   return { success: true };
 };
 
@@ -372,17 +441,48 @@ export const startAgentProcess = async (
   return childProcess;
 };
 
+export const escalateAgent = async (agentId, providerId) => {
+  return await runWithLock(async () => {
+    const state = await readState();
+    const agentIndex = state.agents.findIndex((a) => a.id === agentId);
+
+    if (agentIndex === -1) {
+      throw new Error(`Agent ${agentId} not found`);
+    }
+
+    const agent = state.agents[agentIndex];
+    agent.providerId = providerId;
+    agent.escalated = true;
+    agent.updatedAt = Date.now();
+
+    await writeState(state);
+
+    emitSwarmEvent(SWARM_EVENT_TYPES.AGENT_ESCALATED, {
+      agentId,
+      providerId,
+      missionId: agent.missionId,
+    });
+
+    return agent;
+  });
+};
+
 export const getAgentWorktrees = async (projectDirectory) => {
   const allWorktrees = await getWorktrees(projectDirectory);
   const agentWorktrees = [];
 
   for (const worktree of allWorktrees) {
-    if (
-      worktree.worktree &&
-      worktree.worktree.includes(".opencode" + path.sep + "worktrees")
-    ) {
+    const normalizedWtPath = path.resolve(worktree.worktree || "");
+    const isAgentWorktree =
+      normalizedWtPath.includes(path.join(".opencode", "worktrees")) ||
+      normalizedWtPath.includes(".opencode/worktrees") ||
+      normalizedWtPath.includes(".opencode\\worktrees");
+
+    if (worktree.worktree && isAgentWorktree) {
       const agents = await getAllAgents();
-      const agent = agents.find((a) => a.worktreePath === worktree.worktree);
+      const agent = agents.find(
+        (a) => path.resolve(a.worktreePath) === normalizedWtPath,
+      );
       if (agent) {
         agentWorktrees.push({
           ...worktree,
@@ -412,7 +512,7 @@ export const cleanupStaleAgents = async (projectDirectory) => {
     const isOld = Date.now() - agent.completedAt > 24 * 60 * 60 * 1000;
 
     const worktreeExists = allWorktrees.some(
-      (wt) => wt.worktree === agent.worktreePath,
+      (wt) => path.resolve(wt.worktree) === path.resolve(agent.worktreePath),
     );
 
     return isOld && !worktreeExists;

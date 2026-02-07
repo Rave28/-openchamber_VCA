@@ -79,7 +79,9 @@ describe("swarm-coordinator", () => {
     it("should normalize worktree path", () => {
       coordinator.registerWorktreeAgent("agent-1", "/test/../test/worktree");
 
-      expect(coordinator.worktreeAgents.has("/test/worktree")).toBe(true);
+      expect(
+        coordinator.worktreeAgents.has(path.resolve("/test/worktree")),
+      ).toBe(true);
     });
 
     it("should allow multiple agents per worktree", () => {
@@ -211,8 +213,7 @@ describe("swarm-coordinator", () => {
     });
 
     it("should throw error if barrier already exists", async () => {
-      await coordinator.createBarrier("barrier-1", ["agent-1"]);
-
+      const firstCall = coordinator.createBarrier("barrier-1", ["agent-1"]);
       await expect(
         coordinator.createBarrier("barrier-1", ["agent-1"]),
       ).rejects.toThrow("Barrier barrier-1 already exists");
@@ -282,8 +283,7 @@ describe("swarm-coordinator", () => {
     });
 
     it("should throw error if election already in progress", async () => {
-      await coordinator.conductElection("election-1", ["agent-1"]);
-
+      const firstCall = coordinator.conductElection("election-1", ["agent-1"]);
       await expect(
         coordinator.conductElection("election-1", ["agent-1"]),
       ).rejects.toThrow("Election election-1 already in progress");
@@ -449,8 +449,8 @@ describe("swarm-coordinator", () => {
       const worktrees = coordinator.getAllWorktrees();
 
       expect(worktrees).toHaveLength(2);
-      expect(worktrees).toContain("/worktree-1");
-      expect(worktrees).toContain("/worktree-2");
+      expect(worktrees).toContain(path.resolve("/worktree-1"));
+      expect(worktrees).toContain(path.resolve("/worktree-2"));
     });
 
     it("should get partition", () => {
@@ -541,16 +541,12 @@ describe("swarm-coordinator", () => {
 
   describe("persistence", () => {
     it("should save state to disk", async () => {
+      vi.useRealTimers();
       coordinator.registerWorktreeAgent("agent-1", "/worktree-1");
       coordinator.partitionTask("partition-1", { type: "test" }, 3);
 
-      // Trigger macro/micro tasks
-      const timeoutPromise = new Promise((resolve) => setTimeout(resolve, 100));
-      vi.advanceTimersByTime(100);
-      await timeoutPromise;
-
-      // Flush promises
-      await new Promise((resolve) => setImmediate(resolve));
+      // Wait for async operations
+      await new Promise((resolve) => setTimeout(resolve, 100));
 
       expect(fs.writeFile).toHaveBeenCalled();
     });

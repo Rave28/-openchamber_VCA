@@ -1,5 +1,7 @@
 # 🌌 The Antigravity OpenChamber Engine
 
+> [!IMPORTANT]
+> **Looking for the definitive guide?** Read the [OpenChamber Operator's Manual](docs/OPERATOR_MANUAL.md) for a detailed walkthrough of swarm orchestration and parallel workflows.
 > _The Maximum Vibe Agentic Architecture_
 
 ## System Status: **ONLINE** 🟢

@@ -43,6 +43,12 @@ Think of this as a "computer in the cloud." Instead of running a local AI enviro
 ### 3. Why is Cloudflare recommended?
 Cloudflare Quick Tunnels create a secure public URL automatically. You do not need extra accounts or API keys, so it is the simplest option.
 
+> [!IMPORTANT]
+> Cloudflare Quick Tunnels do **not** support Server-Sent Events (SSE). Some live streaming features may degrade when accessed through the tunnel.
+> Agent Manager telemetry is supported via polling (`/api/swarm/events`), but OpenCode streaming features may still be limited depending on your workflow.
+>
+> Swarm telemetry retention and watchdog thresholds can be configured at runtime via `GET/PUT /api/swarm/settings` (persisted under `~/.config/openchamber/swarm-settings.json` in the runner environment).
+
 ### 4. What is persistence?
 When a password is set, the workflow saves your login info and settings as an encrypted GitHub Artifact. The next run restores the session so you can continue without logging in again.
 </details>

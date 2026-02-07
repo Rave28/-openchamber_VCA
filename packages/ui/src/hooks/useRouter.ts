@@ -1,16 +1,16 @@
-import React from 'react';
-import { useSessionStore } from '@/stores/useSessionStore';
-import { useUIStore } from '@/stores/useUIStore';
-import { parseRoute, updateBrowserURL, hasRouteParams } from '@/lib/router';
-import type { RouteState, AppRouteState } from '@/lib/router';
-import type { SidebarSection } from '@/constants/sidebar';
-import type { MainTab } from '@/stores/useUIStore';
+import React from "react";
+import { useSessionStore } from "@/stores/useSessionStore";
+import { useUIStore } from "@/stores/useUIStore";
+import { parseRoute, updateBrowserURL, hasRouteParams } from "@/lib/router";
+import type { RouteState, AppRouteState } from "@/lib/router";
+import type { SidebarSection } from "@/constants/sidebar";
+import type { MainTab } from "@/stores/useUIStore";
 
 /**
  * Check if running in VS Code webview context.
  */
 function isVSCodeContext(): boolean {
-  if (typeof window === 'undefined') {
+  if (typeof window === "undefined") {
     return false;
   }
   const win = window as { __VSCODE_CONFIG__?: unknown };
@@ -40,15 +40,29 @@ export function useRouter(): void {
   // Get store actions (stable references)
   const setCurrentSession = useSessionStore((state) => state.setCurrentSession);
   const setActiveMainTab = useUIStore((state) => state.setActiveMainTab);
-  const setSettingsDialogOpen = useUIStore((state) => state.setSettingsDialogOpen);
+  const setSettingsDialogOpen = useUIStore(
+    (state) => state.setSettingsDialogOpen,
+  );
   const setSidebarSection = useUIStore((state) => state.setSidebarSection);
   const navigateToDiff = useUIStore((state) => state.navigateToDiff);
+  const lastAppliedRouteRef = React.useRef<RouteState | null>(null);
 
   /**
    * Apply a parsed route state to the application stores.
    */
   const applyRoute = React.useCallback(
     async (route: RouteState) => {
+      // Skip if same as last applied
+      if (
+        lastAppliedRouteRef.current &&
+        lastAppliedRouteRef.current.sessionId === route.sessionId &&
+        lastAppliedRouteRef.current.tab === route.tab &&
+        lastAppliedRouteRef.current.settingsSection === route.settingsSection &&
+        lastAppliedRouteRef.current.diffFile === route.diffFile
+      ) {
+        return;
+      }
+
       if (isApplyingRouteRef.current) {
         return;
       }
@@ -56,6 +70,7 @@ export function useRouter(): void {
       isApplyingRouteRef.current = true;
 
       try {
+        lastAppliedRouteRef.current = route;
         // 1. Apply session first (may trigger async operations)
         if (route.sessionId) {
           const currentSessionId = useSessionStore.getState().currentSessionId;
@@ -83,14 +98,20 @@ export function useRouter(): void {
         }
 
         // 4. Apply diff file (only if going to diff tab)
-        if (route.diffFile && (route.tab === 'diff' || !route.tab)) {
+        if (route.diffFile && (route.tab === "diff" || !route.tab)) {
           navigateToDiff(route.diffFile);
         }
       } finally {
         isApplyingRouteRef.current = false;
       }
     },
-    [setCurrentSession, setActiveMainTab, setSettingsDialogOpen, setSidebarSection, navigateToDiff]
+    [
+      setCurrentSession,
+      setActiveMainTab,
+      setSettingsDialogOpen,
+      setSidebarSection,
+      navigateToDiff,
+    ],
   );
 
   /**
@@ -121,7 +142,7 @@ export function useRouter(): void {
       const state = getCurrentAppState();
       updateBrowserURL(state, options);
     },
-    [isVSCode, getCurrentAppState]
+    [isVSCode, getCurrentAppState],
   );
 
   // Initialize: parse URL and apply route on mount
@@ -158,7 +179,8 @@ export function useRouter(): void {
       return;
     }
 
-    let prevSessionId: string | null = useSessionStore.getState().currentSessionId;
+    let prevSessionId: string | null =
+      useSessionStore.getState().currentSessionId;
 
     const unsubscribe = useSessionStore.subscribe((state) => {
       const sessionId = state.currentSessionId;
@@ -183,7 +205,8 @@ export function useRouter(): void {
 
     let prevTab: MainTab = useUIStore.getState().activeMainTab;
     let prevSettingsOpen: boolean = useUIStore.getState().isSettingsDialogOpen;
-    let prevSettingsSection: SidebarSection = useUIStore.getState().sidebarSection;
+    let prevSettingsSection: SidebarSection =
+      useUIStore.getState().sidebarSection;
     let prevDiffFile: string | null = useUIStore.getState().pendingDiffFile;
 
     const unsubscribe = useUIStore.subscribe((state) => {
@@ -193,9 +216,13 @@ export function useRouter(): void {
       }
 
       const tabChanged = state.activeMainTab !== prevTab;
-      const settingsOpenChanged = state.isSettingsDialogOpen !== prevSettingsOpen;
-      const settingsSectionChanged = state.sidebarSection !== prevSettingsSection;
-      const diffFileChanged = state.pendingDiffFile !== prevDiffFile && state.activeMainTab === 'diff';
+      const settingsOpenChanged =
+        state.isSettingsDialogOpen !== prevSettingsOpen;
+      const settingsSectionChanged =
+        state.sidebarSection !== prevSettingsSection;
+      const diffFileChanged =
+        state.pendingDiffFile !== prevDiffFile &&
+        state.activeMainTab === "diff";
 
       // Update tracking vars
       prevTab = state.activeMainTab;
@@ -204,7 +231,12 @@ export function useRouter(): void {
       prevDiffFile = state.pendingDiffFile;
 
       // Only sync if something relevant changed
-      if (tabChanged || settingsOpenChanged || settingsSectionChanged || diffFileChanged) {
+      if (
+        tabChanged ||
+        settingsOpenChanged ||
+        settingsSectionChanged ||
+        diffFileChanged
+      ) {
         syncURLFromState();
       }
     });
@@ -214,7 +246,7 @@ export function useRouter(): void {
 
   // Listen for browser back/forward navigation
   React.useEffect(() => {
-    if (typeof window === 'undefined' || isVSCode) {
+    if (typeof window === "undefined" || isVSCode) {
       return;
     }
 
@@ -233,16 +265,16 @@ export function useRouter(): void {
           setSettingsDialogOpen(false);
         }
         // Reset to chat tab if not already there
-        if (uiState.activeMainTab !== 'chat') {
-          setActiveMainTab('chat');
+        if (uiState.activeMainTab !== "chat") {
+          setActiveMainTab("chat");
         }
       }
     };
 
-    window.addEventListener('popstate', handlePopState);
+    window.addEventListener("popstate", handlePopState);
 
     return () => {
-      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener("popstate", handlePopState);
     };
   }, [applyRoute, isVSCode, setActiveMainTab, setSettingsDialogOpen]);
 }
@@ -252,7 +284,7 @@ export function useRouter(): void {
  * Can be used from outside React components.
  */
 export function navigateToRoute(route: Partial<RouteState>): void {
-  if (typeof window === 'undefined') {
+  if (typeof window === "undefined") {
     return;
   }
 
@@ -279,24 +311,26 @@ export function navigateToRoute(route: Partial<RouteState>): void {
   const params = new URLSearchParams();
 
   if (route.sessionId) {
-    params.set('session', route.sessionId);
+    params.set("session", route.sessionId);
   }
   if (route.settingsSection) {
-    params.set('settings', route.settingsSection);
-  } else if (route.tab && route.tab !== 'chat') {
+    params.set("settings", route.settingsSection);
+  } else if (route.tab && route.tab !== "chat") {
     if (useUIStore.getState().isSettingsDialogOpen) {
       useUIStore.getState().setSettingsDialogOpen(false);
     }
-    params.set('tab', route.tab);
+    params.set("tab", route.tab);
   }
   if (route.diffFile) {
-    params.set('file', route.diffFile);
+    params.set("file", route.diffFile);
   }
 
   const search = params.toString();
-  const url = search ? `${window.location.pathname}?${search}` : window.location.pathname;
+  const url = search
+    ? `${window.location.pathname}?${search}`
+    : window.location.pathname;
 
-  window.history.pushState({ route }, '', url);
+  window.history.pushState({ route }, "", url);
 
   // Also apply to state
   if (route.sessionId) {
@@ -317,8 +351,8 @@ export function navigateToRoute(route: Partial<RouteState>): void {
  * Get a shareable URL for the current state.
  */
 export function getShareableURL(): string {
-  if (typeof window === 'undefined') {
-    return '/';
+  if (typeof window === "undefined") {
+    return "/";
   }
 
   const sessionState = useSessionStore.getState();
@@ -327,18 +361,21 @@ export function getShareableURL(): string {
   const params = new URLSearchParams();
 
   if (sessionState.currentSessionId) {
-    params.set('session', sessionState.currentSessionId);
+    params.set("session", sessionState.currentSessionId);
   }
 
   if (uiState.isSettingsDialogOpen) {
-    const settingsSection = uiState.sidebarSection === 'sessions' ? 'settings' : uiState.sidebarSection;
-    params.set('settings', settingsSection);
-  } else if (uiState.activeMainTab !== 'chat') {
-    params.set('tab', uiState.activeMainTab);
+    const settingsSection =
+      uiState.sidebarSection === "sessions"
+        ? "settings"
+        : uiState.sidebarSection;
+    params.set("settings", settingsSection);
+  } else if (uiState.activeMainTab !== "chat") {
+    params.set("tab", uiState.activeMainTab);
   }
 
-  if (uiState.activeMainTab === 'diff' && uiState.pendingDiffFile) {
-    params.set('file', uiState.pendingDiffFile);
+  if (uiState.activeMainTab === "diff" && uiState.pendingDiffFile) {
+    params.set("file", uiState.pendingDiffFile);
   }
 
   const search = params.toString();

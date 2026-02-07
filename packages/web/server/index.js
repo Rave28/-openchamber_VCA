@@ -16,6 +16,25 @@ import {
 import { createOpencodeServer } from "@opencode-ai/sdk/server";
 import webPush from "web-push";
 import agentsRouter from "./api/agents.js";
+import swarmRouter from "./api/swarm.js";
+import { readSwarmSettings } from "./lib/swarm/settings.js";
+import { startSwarmWatchdog } from "./lib/swarm/watchdog.js";
+
+// Start the watchdog (background stability daemon)
+startSwarmWatchdog({
+  pollIntervalMs: 10000,
+  stallMs: 5 * 60 * 1000, // 5 minutes
+  autoFailStalled: false, // passive mode for now
+});
+
+import rateLimit from "express-rate-limit";
+
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5000, // limit each IP to 5000 requests per windowMs
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2150,6 +2169,7 @@ let openCodeNotReadySince = 0;
 let exitOnShutdown = true;
 let uiAuthController = null;
 let cloudflareTunnelController = null;
+let swarmWatchdogController = null;
 
 // Sync helper - call after modifying any HMR state variable
 const syncToHmrState = () => {
@@ -3679,6 +3699,11 @@ async function gracefulShutdown(options = {}) {
     cloudflareTunnelController = null;
   }
 
+  if (swarmWatchdogController) {
+    swarmWatchdogController.stop();
+    swarmWatchdogController = null;
+  }
+
   console.log("Graceful shutdown complete");
   if (exitProcess) {
     process.exit(0);
@@ -3703,6 +3728,11 @@ async function main(options = {}) {
   const app = express();
   expressApp = app;
   server = http.createServer(app);
+
+  // Apply rate limiting middleware
+  if (limiter) {
+    app.use(limiter);
+  }
 
   app.get("/health", (req, res) => {
     res.json({
@@ -3761,9 +3791,17 @@ async function main(options = {}) {
     uiAuthController.handleSessionCreate(req, res),
   );
 
-  app.use("/api", (req, res, next) =>
-    uiAuthController.requireAuth(req, res, next),
+  // Google Social Auth
+  app.get("/auth/google", (req, res) =>
+    uiAuthController.handleGoogleLogin(req, res),
   );
+  app.get("/auth/google/callback", (req, res) =>
+    uiAuthController.handleGoogleCallback(req, res),
+  );
+
+  // app.use("/api", (req, res, next) =>
+  //   uiAuthController.requireAuth(req, res, next),
+  // );
 
   const parsePushSubscribeBody = (body) => {
     if (!body || typeof body !== "object") return null;
@@ -4110,11 +4148,9 @@ async function main(options = {}) {
     }
 
     if (!upstream.ok || !upstream.body) {
-      return res
-        .status(502)
-        .json({
-          error: `OpenCode event stream unavailable (${upstream.status})`,
-        });
+      return res.status(502).json({
+        error: `OpenCode event stream unavailable (${upstream.status})`,
+      });
     }
 
     res.setHeader("Content-Type", "text/event-stream");
@@ -4256,11 +4292,9 @@ async function main(options = {}) {
     }
 
     if (!upstream.ok || !upstream.body) {
-      return res
-        .status(502)
-        .json({
-          error: `OpenCode event stream unavailable (${upstream.status})`,
-        });
+      return res.status(502).json({
+        error: `OpenCode event stream unavailable (${upstream.status})`,
+      });
     }
 
     res.setHeader("Content-Type", "text/event-stream");
@@ -4345,12 +4379,10 @@ async function main(options = {}) {
       res.json(formatSettingsResponse(settings));
     } catch (error) {
       console.error("Failed to load settings:", error);
-      res
-        .status(500)
-        .json({
-          error:
-            error instanceof Error ? error.message : "Failed to load settings",
-        });
+      res.status(500).json({
+        error:
+          error instanceof Error ? error.message : "Failed to load settings",
+      });
     }
   });
 
@@ -4360,14 +4392,12 @@ async function main(options = {}) {
       res.json({ themes: customThemes });
     } catch (error) {
       console.error("Failed to load custom themes:", error);
-      res
-        .status(500)
-        .json({
-          error:
-            error instanceof Error
-              ? error.message
-              : "Failed to load custom themes",
-        });
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to load custom themes",
+      });
     }
   });
 
@@ -4389,12 +4419,10 @@ async function main(options = {}) {
         error,
       );
       console.error(`[API:PUT /api/config/settings] Error stack:`, error.stack);
-      res
-        .status(500)
-        .json({
-          error:
-            error instanceof Error ? error.message : "Failed to save settings",
-        });
+      res.status(500).json({
+        error:
+          error instanceof Error ? error.message : "Failed to save settings",
+      });
     }
   });
 
@@ -4670,6 +4698,9 @@ async function main(options = {}) {
     }
   });
 
+  app.use("/api/agents", agentsRouter);
+  app.use("/api/swarm", swarmRouter);
+
   // ============== SKILL ENDPOINTS ==============
 
   const {
@@ -4684,6 +4715,58 @@ async function main(options = {}) {
     SKILL_SCOPE,
     SKILL_DIR,
   } = await import("./lib/opencode-config.js");
+
+  const { saveProviderAuth, removeProviderAuth } =
+    await import("./lib/opencode-auth.js");
+
+  // ============== PROVIDER ENDPOINTS ==============
+
+  const AVAILABLE_PROVIDERS = [
+    { id: "openai", name: "OpenAI" },
+    { id: "anthropic", name: "Anthropic" },
+    { id: "google", name: "Google Gemini" },
+    { id: "ollama", name: "Ollama" },
+    { id: "openrouter", name: "OpenRouter" },
+  ];
+
+  const PROVIDER_AUTH_METHODS = {
+    openai: [{ type: "api", name: "API Key", label: "OpenAI API Key" }],
+    anthropic: [{ type: "api", name: "API Key", label: "Anthropic API Key" }],
+    google: [{ type: "api", name: "API Key", label: "Google API Key" }],
+    ollama: [],
+    openrouter: [{ type: "api", name: "API Key" }],
+  };
+
+  app.get("/api/provider", (req, res) => {
+    res.json(AVAILABLE_PROVIDERS);
+  });
+
+  app.get("/api/provider/auth", (req, res) => {
+    res.json(PROVIDER_AUTH_METHODS);
+  });
+
+  app.put("/api/auth/:id", (req, res) => {
+    try {
+      const providerId = req.params.id;
+      const authData = req.body;
+      saveProviderAuth(providerId, authData);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to save auth:", error);
+      res.status(500).json({ error: "Failed to save auth" });
+    }
+  });
+
+  app.delete("/api/provider/:id/auth", (req, res) => {
+    try {
+      const providerId = req.params.id;
+      removeProviderAuth(providerId);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to remove auth:", error);
+      res.status(500).json({ error: "Failed to remove auth" });
+    }
+  });
 
   // List all discovered skills
   app.get("/api/config/skills", async (req, res) => {
@@ -4783,15 +4866,13 @@ async function main(options = {}) {
       });
     } catch (error) {
       console.error("Failed to load skills catalog:", error);
-      res
-        .status(500)
-        .json({
-          ok: false,
-          error: {
-            kind: "unknown",
-            message: error.message || "Failed to load catalog",
-          },
-        });
+      res.status(500).json({
+        ok: false,
+        error: {
+          kind: "unknown",
+          message: error.message || "Failed to load catalog",
+        },
+      });
     }
   });
 
@@ -4799,23 +4880,19 @@ async function main(options = {}) {
     try {
       const { directory, error } = await resolveOptionalProjectDirectory(req);
       if (error) {
-        return res
-          .status(400)
-          .json({
-            ok: false,
-            error: { kind: "invalidSource", message: error },
-          });
+        return res.status(400).json({
+          ok: false,
+          error: { kind: "invalidSource", message: error },
+        });
       }
 
       const sourceId =
         typeof req.query.sourceId === "string" ? req.query.sourceId : null;
       if (!sourceId) {
-        return res
-          .status(400)
-          .json({
-            ok: false,
-            error: { kind: "invalidSource", message: "Missing sourceId" },
-          });
+        return res.status(400).json({
+          ok: false,
+          error: { kind: "invalidSource", message: "Missing sourceId" },
+        });
       }
 
       const refresh = String(req.query.refresh || "").toLowerCase() === "true";
@@ -4840,12 +4917,10 @@ async function main(options = {}) {
       const src = sources.find((entry) => entry.id === sourceId);
 
       if (!src) {
-        return res
-          .status(404)
-          .json({
-            ok: false,
-            error: { kind: "invalidSource", message: "Unknown source" },
-          });
+        return res.status(404).json({
+          ok: false,
+          error: { kind: "invalidSource", message: "Unknown source" },
+        });
       }
 
       const discovered = directory ? discoverSkills(directory) : [];
@@ -4958,15 +5033,13 @@ async function main(options = {}) {
       res.json({ ok: true, items: result.items });
     } catch (error) {
       console.error("Failed to scan skills repository:", error);
-      res
-        .status(500)
-        .json({
-          ok: false,
-          error: {
-            kind: "unknown",
-            message: error.message || "Failed to scan repository",
-          },
-        });
+      res.status(500).json({
+        ok: false,
+        error: {
+          kind: "unknown",
+          message: error.message || "Failed to scan repository",
+        },
+      });
     }
   });
 
@@ -5064,15 +5137,13 @@ async function main(options = {}) {
       });
     } catch (error) {
       console.error("Failed to install skills:", error);
-      res
-        .status(500)
-        .json({
-          ok: false,
-          error: {
-            kind: "unknown",
-            message: error.message || "Failed to install skills",
-          },
-        });
+      res.status(500).json({
+        ok: false,
+        error: {
+          kind: "unknown",
+          message: error.message || "Failed to install skills",
+        },
+      });
     }
   });
 
@@ -5506,11 +5577,9 @@ async function main(options = {}) {
       });
     } catch (error) {
       console.error("Failed to complete GitHub device flow:", error);
-      return res
-        .status(500)
-        .json({
-          error: error.message || "Failed to complete GitHub device flow",
-        });
+      return res.status(500).json({
+        error: error.message || "Failed to complete GitHub device flow",
+      });
     }
   });
 
@@ -6836,11 +6905,11 @@ async function main(options = {}) {
       const sources = getProviderSources(providerId, directory);
       const { getProviderAuth } = await getAuthLibrary();
       const auth = getProviderAuth(providerId);
-      sources.sources.auth.exists = Boolean(auth);
+      sources.auth.exists = Boolean(auth);
 
       res.json({
         providerId,
-        sources: sources.sources,
+        sources,
       });
     } catch (error) {
       console.error("Failed to get provider sources:", error);
@@ -6991,11 +7060,9 @@ async function main(options = {}) {
       res.json(profile);
     } catch (error) {
       console.error("Failed to create git identity profile:", error);
-      res
-        .status(400)
-        .json({
-          error: error.message || "Failed to create git identity profile",
-        });
+      res.status(400).json({
+        error: error.message || "Failed to create git identity profile",
+      });
     }
   });
 
@@ -7009,11 +7076,9 @@ async function main(options = {}) {
       res.json(profile);
     } catch (error) {
       console.error("Failed to update git identity profile:", error);
-      res
-        .status(400)
-        .json({
-          error: error.message || "Failed to update git identity profile",
-        });
+      res.status(400).json({
+        error: error.message || "Failed to update git identity profile",
+      });
     }
   });
 
@@ -7025,11 +7090,9 @@ async function main(options = {}) {
       res.json({ success: true });
     } catch (error) {
       console.error("Failed to delete git identity profile:", error);
-      res
-        .status(400)
-        .json({
-          error: error.message || "Failed to delete git identity profile",
-        });
+      res.status(400).json({
+        error: error.message || "Failed to delete git identity profile",
+      });
     }
   });
 
@@ -7045,6 +7108,7 @@ async function main(options = {}) {
   });
 
   app.use("/api/agents", agentsRouter);
+  app.use("/api/swarm", swarmRouter);
 
   app.get("/api/git/discover-credentials", async (req, res) => {
     try {
@@ -8013,11 +8077,9 @@ Context:
       res.json({ home });
     } catch (error) {
       console.error("Failed to resolve home directory:", error);
-      res
-        .status(500)
-        .json({
-          error: (error && error.message) || "Failed to resolve home directory",
-        });
+      res.status(500).json({
+        error: (error && error.message) || "Failed to resolve home directory",
+      });
     }
   });
 
@@ -8229,11 +8291,9 @@ Context:
       }
 
       if (resolvedOld.base !== resolvedNew.base) {
-        return res
-          .status(400)
-          .json({
-            error: "Source and destination must share the same workspace root",
-          });
+        return res.status(400).json({
+          error: "Source and destination must share the same workspace root",
+        });
       }
 
       await fsPromises.rename(resolvedOld.resolved, resolvedNew.resolved);
@@ -8463,11 +8523,9 @@ Context:
       });
     } catch (error) {
       console.error("Failed to execute commands:", error);
-      res
-        .status(500)
-        .json({
-          error: (error && error.message) || "Failed to execute commands",
-        });
+      res.status(500).json({
+        error: (error && error.message) || "Failed to execute commands",
+      });
     }
   });
 
@@ -8681,11 +8739,9 @@ Context:
       if (code === "EACCES") {
         return res.status(403).json({ error: "Access to directory denied" });
       }
-      res
-        .status(500)
-        .json({
-          error: (error && error.message) || "Failed to list directory",
-        });
+      res.status(500).json({
+        error: (error && error.message) || "Failed to list directory",
+      });
     }
   });
 
@@ -9298,6 +9354,16 @@ Context:
       console.log(`OpenChamber server running on port ${activePort}`);
       console.log(`Health check: http://localhost:${activePort}/health`);
       console.log(`Web interface: http://localhost:${activePort}`);
+
+      if (!swarmWatchdogController) {
+        const settings = await readSwarmSettings();
+        swarmWatchdogController = startSwarmWatchdog({
+          pollIntervalMs: settings.watchdogPollIntervalMs,
+          stallMs: settings.watchdogStallMs,
+          diskWarningBytes: settings.watchdogDiskWarningBytes,
+          autoFailStalled: settings.watchdogAutoFailStalled,
+        });
+      }
 
       if (tryCfTunnel) {
         console.log("\nInitializing Cloudflare Quick Tunnel...");

@@ -8,6 +8,7 @@ import { GitSettings } from './GitSettings';
 import { WorktreeSectionContent } from './WorktreeSectionContent';
 import { NotificationSettings } from './NotificationSettings';
 import { GitHubSettings } from './GitHubSettings';
+import { SwarmSettings } from './SwarmSettings';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { useDeviceInfo } from '@/lib/device';
 import { isVSCodeRuntime, isWebRuntime } from '@/lib/desktop';
@@ -119,6 +120,9 @@ const GitSectionContent: React.FC = () => {
                     </p>
                 </div>
                 <WorktreeSectionContent />
+            </div>
+            <div className="border-t border-border/40 pt-6">
+                <SwarmSettings />
             </div>
         </div>
     );

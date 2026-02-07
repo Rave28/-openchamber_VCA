@@ -1,0 +1,62 @@
+.mission-dashboard-header {
+  background-color: var(--surface-background);
+  border-color: var(--interactive-border);
+}
+
+.mission-card {
+  background-color: var(--surface-elevated);
+  border-color: var(--interactive-border);
+}
+
+.mission-card-title {
+  color: var(--surface-foreground);
+}
+
+.mission-card-status {
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: bold;
+}
+
+.mission-card-status--completed {
+  background-color: var(--status-success-background);
+  color: var(--status-success);
+}
+
+.mission-card-status--failed {
+  background-color: var(--status-error-background);
+  color: var(--status-error);
+}
+
+.mission-card-status--active {
+  background-color: var(--status-info-background);
+  color: var(--status-info);
+}
+
+.mission-card-status--pending {
+  background-color: var(--surface-muted);
+  color: var(--surface-muted-foreground);
+}
+
+.mission-agent-item {
+  background-color: var(--surface-muted);
+  border-color: var(--interactive-border);
+}
+
+.mission-agent-name {
+  color: var(--surface-foreground);
+}
+
+.mission-agent-status {
+  color: var(--surface-muted-foreground);
+}
+
+.mission-dashboard-empty {
+  color: var(--surface-muted-foreground);
+}
+
+.mission-delete-confirm {
+  background-color: var(--surface-elevated);
+  border-color: var(--status-error);
+}

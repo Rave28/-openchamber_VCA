@@ -218,6 +218,10 @@ export const listConfiguredQuotaProviders = () => {
     }
   }
 
+  // Swarm and Auto are always available as system providers
+  configured.add("swarm-collaborative");
+  configured.add("auto-multiple");
+
   return Array.from(configured);
 };
 
@@ -710,6 +714,40 @@ const buildCopilotWindows = (payload) => {
   return windows;
 };
 
+export const fetchSwarmQuota = async () => {
+  return buildResult({
+    providerId: "swarm-collaborative",
+    providerName: "Swarm Collaborative",
+    ok: true,
+    configured: true,
+    usage: {
+      windows: {
+        unlimited: {
+          usedPercent: 0,
+          valueLabel: "Swarm Managed",
+        },
+      },
+    },
+  });
+};
+
+export const fetchAutoQuota = async () => {
+  return buildResult({
+    providerId: "auto-multiple",
+    providerName: "Auto Multiple Agent",
+    ok: true,
+    configured: true,
+    usage: {
+      windows: {
+        unlimited: {
+          usedPercent: 0,
+          valueLabel: "Auto Routing",
+        },
+      },
+    },
+  });
+};
+
 export const fetchCopilotQuota = async () => {
   const auth = readAuthFile();
   const entry = normalizeAuthEntry(
@@ -1133,6 +1171,10 @@ export const fetchQuotaForProvider = async (providerId) => {
       return fetchOpenaiQuota();
     case "openai-tts":
       return getTtsMetadata();
+    case "swarm-collaborative":
+      return fetchSwarmQuota();
+    case "auto-multiple":
+      return fetchAutoQuota();
     default:
       return buildResult({
         providerId,

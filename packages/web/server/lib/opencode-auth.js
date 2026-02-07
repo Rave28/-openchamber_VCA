@@ -1,24 +1,29 @@
-import fs from 'fs';
-import path from 'path';
-import os from 'os';
+import fs from "fs";
+import path from "path";
+import os from "os";
 
-const OPENCODE_DATA_DIR = path.join(os.homedir(), '.local', 'share', 'opencode');
-const AUTH_FILE = path.join(OPENCODE_DATA_DIR, 'auth.json');
+const OPENCODE_DATA_DIR = path.join(
+  os.homedir(),
+  ".local",
+  "share",
+  "opencode",
+);
+const AUTH_FILE = path.join(OPENCODE_DATA_DIR, "auth.json");
 
 function readAuthFile() {
   if (!fs.existsSync(AUTH_FILE)) {
     return {};
   }
   try {
-    const content = fs.readFileSync(AUTH_FILE, 'utf8');
+    const content = fs.readFileSync(AUTH_FILE, "utf8");
     const trimmed = content.trim();
     if (!trimmed) {
       return {};
     }
     return JSON.parse(trimmed);
   } catch (error) {
-    console.error('Failed to read auth file:', error);
-    throw new Error('Failed to read OpenCode auth configuration');
+    console.error("Failed to read auth file:", error);
+    throw new Error("Failed to read OpenCode auth configuration");
   }
 }
 
@@ -34,29 +39,43 @@ function writeAuthFile(auth) {
       console.log(`Created auth backup: ${backupFile}`);
     }
 
-    fs.writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2), 'utf8');
-    console.log('Successfully wrote auth file');
+    fs.writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2), "utf8");
+    console.log("Successfully wrote auth file");
   } catch (error) {
-    console.error('Failed to write auth file:', error);
-    throw new Error('Failed to write OpenCode auth configuration');
+    console.error("Failed to write auth file:", error);
+    throw new Error("Failed to write OpenCode auth configuration");
   }
 }
 
 function removeProviderAuth(providerId) {
-  if (!providerId || typeof providerId !== 'string') {
-    throw new Error('Provider ID is required');
+  if (!providerId || typeof providerId !== "string") {
+    throw new Error("Provider ID is required");
   }
 
   const auth = readAuthFile();
-  
+
   if (!auth[providerId]) {
-    console.log(`Provider ${providerId} not found in auth file, nothing to remove`);
+    console.log(
+      `Provider ${providerId} not found in auth file, nothing to remove`,
+    );
     return false;
   }
 
   delete auth[providerId];
   writeAuthFile(auth);
   console.log(`Removed provider auth: ${providerId}`);
+  return true;
+}
+
+function saveProviderAuth(providerId, authData) {
+  if (!providerId || typeof providerId !== "string") {
+    throw new Error("Provider ID is required");
+  }
+
+  const auth = readAuthFile();
+  auth[providerId] = authData;
+  writeAuthFile(auth);
+  console.log(`Saved provider auth: ${providerId}`);
   return true;
 }
 
@@ -75,7 +94,8 @@ export {
   writeAuthFile,
   removeProviderAuth,
   getProviderAuth,
+  saveProviderAuth,
   listProviderAuths,
   AUTH_FILE,
-  OPENCODE_DATA_DIR
+  OPENCODE_DATA_DIR,
 };

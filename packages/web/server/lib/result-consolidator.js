@@ -1,6 +1,22 @@
-import { getDiff, getFileDiff, commit } from "./git-service.js";
+import {
+  getDiff,
+  getFileDiff,
+  commit,
+  getBranches,
+  checkoutBranch,
+  createBranch,
+  getStatus,
+} from "./git-service.js";
 import fs from "fs/promises";
 import path from "path";
+import crypto from "crypto";
+import { saveResultBundle, readResultBundle } from "./swarm/bundle-store.js";
+import { computeVerificationTier } from "./swarm/verification-policy.js";
+import { runVerificationForTier } from "./swarm/verifier-runner.js";
+import { emitSwarmEvent } from "./swarm/event-log.js";
+import { SWARM_EVENT_TYPES } from "./swarm/types.js";
+import os from "os";
+import { validateResolutions } from "./swarm/merge-plan.js";
 
 const MERGE_STRATEGY = {
   AUTO: "auto",
@@ -16,6 +32,13 @@ const CONSOLIDATION_STATE_FILE = path.join(
   ".config",
   "openchamber",
   "consolidation-state.json",
+);
+
+const CONSOLIDATION_ARTIFACTS_DIR = path.join(
+  os.homedir(),
+  ".config",
+  "openchamber",
+  "consolidations",
 );
 
 let stateCache = null;
@@ -447,6 +470,29 @@ const collectAgentResultFiles = async (worktreePath, baseBranch) => {
   return files;
 };
 
+const createBundleForAgentResult = async ({
+  consolidationId,
+  baseBranch,
+  result,
+  touchedPaths,
+}) => {
+  const bundleId = `bundle-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const bundle = await saveResultBundle({
+    bundleId,
+    bundleVersion: 1,
+    consolidationId,
+    agentId: result.id,
+    worktreePath: result.worktreePath,
+    branchName: result.branchName,
+    baseBranch,
+    touchedPaths,
+    riskFlags: [],
+    rationale: "",
+    createdAt: Date.now(),
+  });
+  return bundle;
+};
+
 export const initiateConsolidation = async (params) => {
   const {
     projectDirectory,
@@ -484,6 +530,18 @@ export const initiateConsolidation = async (params) => {
     `[result-consolidator] Consolidation initiated: ${consolidationId}`,
   );
 
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.CONSOLIDATION_INITIATED,
+    timestamp: Date.now(),
+    properties: {
+      consolidationId,
+      projectDirectory,
+      baseBranch,
+      agentIds,
+      strategy,
+    },
+  });
+
   return consolidation;
 };
 
@@ -502,6 +560,25 @@ export const analyzeResults = async (consolidationId, agentResults) => {
   state.consolidations[consolidationIndex].agentResults = agentResults;
   await writeConsolidationState(state);
 
+  // Create/refresh bundles per agent with touched paths.
+  const bundlesByAgentId = {};
+  for (const result of agentResults) {
+    const files = await collectAgentResultFiles(
+      result.worktreePath,
+      state.consolidations[consolidationIndex].baseBranch,
+    );
+    const touchedPaths = files.map((f) => f.path);
+    const bundle = await createBundleForAgentResult({
+      consolidationId,
+      baseBranch: state.consolidations[consolidationIndex].baseBranch,
+      result,
+      touchedPaths,
+    });
+    bundlesByAgentId[result.id] = bundle.bundleId;
+  }
+  state.consolidations[consolidationIndex].bundlesByAgentId = bundlesByAgentId;
+  await writeConsolidationState(state);
+
   const preview = await generateMergePreview(consolidationId);
 
   state.consolidations[consolidationIndex].status = "analyzed";
@@ -509,11 +586,27 @@ export const analyzeResults = async (consolidationId, agentResults) => {
   state.consolidations[consolidationIndex].preview = preview;
   await writeConsolidationState(state);
 
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.CONSOLIDATION_ANALYZED,
+    timestamp: Date.now(),
+    properties: {
+      consolidationId,
+      totalFiles: preview.totalFiles,
+      conflictingFiles: preview.conflictingFiles,
+    },
+  });
+
   return preview;
 };
 
-export const resolveConflicts = async (consolidationId, resolutions, strategyOverride) => {
+export const resolveConflicts = async (
+  consolidationId,
+  resolutions,
+  strategyOverride,
+) => {
+  const { checkConsensus } = await import("./swarm/vote-manager.js");
   const state = await readConsolidationState();
+  // ...
   const consolidationIndex = state.consolidations.findIndex(
     (c) => c.id === consolidationId,
   );
@@ -524,44 +617,53 @@ export const resolveConflicts = async (consolidationId, resolutions, strategyOve
 
   const consolidation = state.consolidations[consolidationIndex];
   const strategy = strategyOverride || consolidation.strategy;
-  const results = {
-    merged: [],
-    failed: [],
-    errors: [],
-  };
 
-  const mergedContent = await applyMergeStrategy(
-    consolidation.projectDirectory,
-    consolidation.baseBranch,
-    strategy,
-    {
-      filesToMerge: resolutions.filter((r) => r.action === "merge"),
-      filesToReject: resolutions.filter((r) => r.action === "reject"),
-    },
-    [],
-  );
-
-  results.merged.push(...mergedContent.mergedFiles);
-
-  const commitMessage = `Merge agent results from consolidation ${consolidationId}\n\nAgents involved: ${consolidation.agentIds.join(", ")}\nStrategy: ${strategy}`;
-
-  try {
-    await commit(consolidation.projectDirectory, commitMessage, { addAll: true });
-  } catch (error) {
-    console.error("[result-consolidator] Failed to commit merge:", error);
-    results.errors.push({ error: error.message });
+  const validation = validateResolutions(resolutions);
+  if (!validation.ok) {
+    throw new Error(validation.error || "Invalid resolutions");
   }
 
-  state.consolidations[consolidationIndex].status = "completed";
-  state.consolidations[consolidationIndex].completedAt = Date.now();
-  state.consolidations[consolidationIndex].mergeResult = results;
+  // Consensus Check for Voting/Union strategies
+  if (strategy === "voting" || strategy === "strict") {
+    const consensus = checkConsensus(consolidationId, 1, strategy === "strict");
+    if (!consensus.consensus) {
+      throw new Error(`Consensus failed: ${consensus.reason}`);
+    }
+  }
+
+  const mergePlan = {
+    filesToMerge: resolutions
+      .filter((r) => r.action && r.action !== "reject")
+      .map((r) => ({
+        path: r.path,
+        action: r.action,
+        sourceAgent: r.sourceAgent ?? null,
+        sourceBranch: r.sourceBranch ?? null,
+      })),
+    filesToReject: resolutions
+      .filter((r) => r.action === "reject")
+      .map((r) => ({ path: r.path })),
+    strategy,
+  };
+
+  state.consolidations[consolidationIndex].status = "ready";
+  state.consolidations[consolidationIndex].mergePlan = mergePlan;
+  state.consolidations[consolidationIndex].strategy = strategy;
   await writeConsolidationState(state);
 
-  console.log(
-    `[result-consolidator] Merge completed for consolidation: ${consolidationId}`,
-  );
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.CONSOLIDATION_RESOLVED,
+    timestamp: Date.now(),
+    properties: {
+      consolidationId,
+      status: "ready",
+      mergeCount: mergePlan.filesToMerge.length,
+      rejectCount: mergePlan.filesToReject.length,
+      strategy,
+    },
+  });
 
-  return results;
+  return mergePlan;
 };
 
 export const executeMerge = async (consolidationId, targetBranch) => {
@@ -577,6 +679,24 @@ export const executeMerge = async (consolidationId, targetBranch) => {
   const consolidation = state.consolidations[consolidationIndex];
 
   if (consolidation.status !== "ready") {
+    state.consolidations[consolidationIndex].status = "blocked";
+    state.consolidations[consolidationIndex].blockedReason = "not_ready";
+    state.consolidations[consolidationIndex].blockedAt = Date.now();
+    await writeConsolidationState(state);
+
+    void emitSwarmEvent({
+      type: SWARM_EVENT_TYPES.CONSOLIDATION_EXPORTED,
+      timestamp: Date.now(),
+      properties: {
+        consolidationId,
+        phase: "blocked",
+        targetBranch,
+        ok: false,
+        reason: "not_ready",
+        status: consolidation.status,
+      },
+    });
+
     throw new Error(
       `Consolidation not ready for merge. Current status: ${consolidation.status}`,
     );
@@ -589,8 +709,167 @@ export const executeMerge = async (consolidationId, targetBranch) => {
     errors: [],
   };
 
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.CONSOLIDATION_EXPORTED,
+    timestamp: Date.now(),
+    properties: {
+      consolidationId,
+      phase: "starting",
+      targetBranch,
+    },
+  });
+
+  if (!targetBranch || typeof targetBranch !== "string") {
+    throw new Error("targetBranch is required");
+  }
+
+  const status = await getStatus(projectDirectory);
+  const hasLocalChanges = Array.isArray(status?.files)
+    ? status.files.length > 0
+    : false;
+  if (hasLocalChanges) {
+    state.consolidations[consolidationIndex].status = "blocked";
+    state.consolidations[consolidationIndex].blockedReason =
+      "dirty_working_tree";
+    state.consolidations[consolidationIndex].blockedAt = Date.now();
+    await writeConsolidationState(state);
+
+    void emitSwarmEvent({
+      type: SWARM_EVENT_TYPES.MERGE_BLOCKED,
+      timestamp: Date.now(),
+      properties: {
+        consolidationId,
+        reason: "dirty_working_tree",
+        targetBranch,
+      },
+    });
+
+    void emitSwarmEvent({
+      type: SWARM_EVENT_TYPES.CONSOLIDATION_EXPORTED,
+      timestamp: Date.now(),
+      properties: {
+        consolidationId,
+        phase: "blocked",
+        targetBranch,
+        ok: false,
+        reason: "dirty_working_tree",
+      },
+    });
+    throw new Error(
+      "Export blocked: project directory has uncommitted changes. Commit/stash changes and retry.",
+    );
+  }
+
+  const branches = await getBranches(projectDirectory);
+  const preExportBranch =
+    typeof branches.current === "string" && branches.current.trim().length > 0
+      ? branches.current
+      : null;
+  const localBranches = new Set(
+    branches.all
+      .filter((b) => typeof b === "string" && !b.startsWith("remotes/"))
+      .map((b) => (b === "*" ? branches.current : b))
+      .filter(Boolean),
+  );
+
+  if (branches.current !== targetBranch) {
+    if (localBranches.has(targetBranch)) {
+      await checkoutBranch(projectDirectory, targetBranch);
+    } else {
+      await createBranch(projectDirectory, targetBranch, {
+        startPoint: consolidation.baseBranch || "HEAD",
+      });
+    }
+  }
+
+  state.consolidations[consolidationIndex].preExportBranch = preExportBranch;
+  await writeConsolidationState(state);
+
+  // Gate merge/export on verification (best-effort; records results even when runner isn't available).
+  const bundlesByAgentId = consolidation.bundlesByAgentId || {};
+  const verificationResults = {};
+  const uniqueAgentIds = new Set(
+    mergePlan.filesToMerge.map((f) => f.sourceAgent).filter(Boolean),
+  );
+
+  for (const agentId of uniqueAgentIds) {
+    const bundleId = bundlesByAgentId[agentId];
+    if (!bundleId) continue;
+
+    const bundle = await readResultBundle(bundleId);
+    if (!bundle) continue;
+
+    const computed = computeVerificationTier({
+      touchedPaths: bundle.touchedPaths,
+      riskFlags: bundle.riskFlags,
+    });
+    const verification = await runVerificationForTier({
+      tier: computed.tier,
+      cwd: projectDirectory,
+      bundleId,
+    });
+    verificationResults[agentId] = {
+      bundleId,
+      tier: computed.tier,
+      ok: verification.ok,
+      skipped: verification.skipped,
+      checks:
+        verification.checks?.map((c) => ({
+          script: c.script,
+          ok: c.ok,
+          code: c.code,
+        })) ?? [],
+    };
+  }
+
+  // If any verification failed (and was not skipped), stop merge to preserve reliability.
+  const failed = Object.values(verificationResults).find(
+    (v) => v && v.ok === false && v.skipped !== true,
+  );
+  if (failed) {
+    const error = `Verification failed (bundle=${failed.bundleId}, tier=${failed.tier}). Merge blocked.`;
+    state.consolidations[consolidationIndex].status = "blocked";
+    state.consolidations[consolidationIndex].verification = verificationResults;
+    state.consolidations[consolidationIndex].blockedReason =
+      "verification_failed";
+    state.consolidations[consolidationIndex].blockedAt = Date.now();
+    await writeConsolidationState(state);
+
+    void emitSwarmEvent({
+      type: SWARM_EVENT_TYPES.MERGE_BLOCKED,
+      timestamp: Date.now(),
+      properties: {
+        consolidationId,
+        bundleId: failed.bundleId,
+        tier: failed.tier,
+        reason: "verification_failed",
+      },
+    });
+
+    void emitSwarmEvent({
+      type: SWARM_EVENT_TYPES.CONSOLIDATION_EXPORTED,
+      timestamp: Date.now(),
+      properties: {
+        consolidationId,
+        phase: "blocked",
+        targetBranch,
+        ok: false,
+        reason: "verification_failed",
+        tier: failed.tier,
+        bundleId: failed.bundleId,
+      },
+    });
+    throw new Error(error);
+  }
+
   for (const fileToMerge of mergePlan.filesToMerge) {
     try {
+      if (fileToMerge.action === "keep-ours") {
+        // Intentionally keep the current file content in the target project directory.
+        results.merged.push(fileToMerge.path);
+        continue;
+      }
+
       const sourceWorktreePath = consolidation.agentResults.find(
         (ar) => ar.id === fileToMerge.sourceAgent,
       )?.worktreePath;
@@ -627,16 +906,170 @@ export const executeMerge = async (consolidationId, targetBranch) => {
     results.errors.push({ error: error.message });
   }
 
+  const mergeFinishedAt = Date.now();
+  const artifactsDir = path.join(CONSOLIDATION_ARTIFACTS_DIR, consolidationId);
+  const mergeReportPath = path.join(artifactsDir, "merge-report.md");
+
+  try {
+    await fs.mkdir(artifactsDir, { recursive: true });
+    const verificationLines = Object.entries(verificationResults).map(
+      ([agentId, v]) =>
+        `- Agent \`${agentId}\`: bundle=\`${v.bundleId}\` tier=${v.tier} ok=${v.ok} skipped=${v.skipped}`,
+    );
+
+    const report = [
+      `# Merge Report (${consolidationId})`,
+      ``,
+      `- Project: \`${projectDirectory}\``,
+      `- Base branch: \`${consolidation.baseBranch}\``,
+      `- Target branch: \`${targetBranch}\``,
+      `- Strategy: \`${consolidation.strategy}\``,
+      `- Time: ${new Date(mergeFinishedAt).toISOString()}`,
+      ``,
+      `## Verification`,
+      ...(verificationLines.length > 0 ? verificationLines : ["- (none)"]),
+      ``,
+      `## Merge Result`,
+      `- Merged files: ${results.merged.length}`,
+      `- Failed files: ${results.failed.length}`,
+      `- Errors: ${results.errors.length}`,
+      ``,
+    ].join("\n");
+
+    await fs.writeFile(mergeReportPath, report, "utf8");
+  } catch (reportError) {
+    console.warn(
+      "[result-consolidator] Failed to write merge report:",
+      reportError,
+    );
+  }
+
   state.consolidations[consolidationIndex].status = "completed";
-  state.consolidations[consolidationIndex].completedAt = Date.now();
+  state.consolidations[consolidationIndex].completedAt = mergeFinishedAt;
   state.consolidations[consolidationIndex].mergeResult = results;
+  state.consolidations[consolidationIndex].verification = verificationResults;
+  state.consolidations[consolidationIndex].mergeReportPath = mergeReportPath;
   await writeConsolidationState(state);
+
+  // Best-effort: restore original branch to avoid surprising operator context.
+  if (preExportBranch && preExportBranch !== targetBranch) {
+    try {
+      await checkoutBranch(projectDirectory, preExportBranch);
+    } catch (restoreError) {
+      console.warn(
+        `[result-consolidator] Failed to restore branch ${preExportBranch}:`,
+        restoreError?.message || restoreError,
+      );
+      void emitSwarmEvent({
+        type: "export.restore-branch-failed",
+        timestamp: Date.now(),
+        properties: {
+          consolidationId,
+          preExportBranch,
+          targetBranch,
+          message: restoreError?.message || String(restoreError),
+        },
+      });
+    }
+  }
 
   console.log(
     `[result-consolidator] Merge completed for consolidation: ${consolidationId}`,
   );
 
-  return results;
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.MERGE_FINISHED,
+    timestamp: mergeFinishedAt,
+    properties: {
+      consolidationId,
+      ok: results.errors.length === 0,
+      mergedCount: results.merged.length,
+      reportPath: mergeReportPath,
+    },
+  });
+
+  void emitSwarmEvent({
+    type: SWARM_EVENT_TYPES.CONSOLIDATION_EXPORTED,
+    timestamp: mergeFinishedAt,
+    properties: {
+      consolidationId,
+      phase: "finished",
+      targetBranch,
+      ok: results.errors.length === 0,
+      reportPath: mergeReportPath,
+    },
+  });
+
+  return {
+    ...results,
+    verification: verificationResults,
+    reportPath: mergeReportPath,
+  };
+};
+
+export const verifyConsolidation = async (consolidationId) => {
+  const state = await readConsolidationState();
+  const consolidationIndex = state.consolidations.findIndex(
+    (c) => c.id === consolidationId,
+  );
+
+  if (consolidationIndex === -1) {
+    throw new Error(`Consolidation not found: ${consolidationId}`);
+  }
+
+  const consolidation = state.consolidations[consolidationIndex];
+  const { projectDirectory } = consolidation;
+
+  const bundlesByAgentId = consolidation.bundlesByAgentId || {};
+  const verificationResults = {};
+
+  for (const [agentId, bundleId] of Object.entries(bundlesByAgentId)) {
+    const bundle = await readResultBundle(bundleId);
+    if (!bundle) continue;
+
+    const computed = computeVerificationTier({
+      touchedPaths: bundle.touchedPaths,
+      riskFlags: bundle.riskFlags,
+    });
+
+    const verification = await runVerificationForTier({
+      tier: computed.tier,
+      cwd: projectDirectory,
+      bundleId,
+    });
+
+    verificationResults[agentId] = {
+      bundleId,
+      tier: computed.tier,
+      ok: verification.ok,
+      skipped: verification.skipped,
+      checks:
+        verification.checks?.map((c) => ({
+          script: c.script,
+          ok: c.ok,
+          code: c.code,
+        })) ?? [],
+    };
+  }
+
+  const failed = Object.values(verificationResults).find(
+    (v) => v && v.ok === false && v.skipped !== true,
+  );
+
+  state.consolidations[consolidationIndex].verification = verificationResults;
+  if (failed) {
+    state.consolidations[consolidationIndex].status = "blocked";
+    state.consolidations[consolidationIndex].blockedReason =
+      "verification_failed";
+    state.consolidations[consolidationIndex].blockedAt = Date.now();
+  }
+  await writeConsolidationState(state);
+
+  return {
+    ok: !failed,
+    verification: verificationResults,
+    blockedReason: failed ? "verification_failed" : null,
+  };
 };
 
 const applyMergeStrategy = async (
@@ -662,7 +1095,9 @@ const applyMergeStrategy = async (
 
         case MERGE_STRATEGY.KEEP_THEIRS:
           const theirsAgent = mergePlan.filesToMerge.find(
-            (f) => f.path === fileToMerge.path && f.sourceAgent !== fileToMerge.sourceAgent,
+            (f) =>
+              f.path === fileToMerge.path &&
+              f.sourceAgent !== fileToMerge.sourceAgent,
           );
           mergedContent = theirsAgent?.sourceAgent || "";
           break;
@@ -672,17 +1107,20 @@ const applyMergeStrategy = async (
             (f) => f.path === fileToMerge.path,
           );
           const votes = samePathFiles.map((f) => f.sourceAgent || "");
-          mergedContent = votes.reduce((mostVoted, vote) => {
-            const count = votes.filter((v) => v === vote).length;
-            return count > (mostVoted.count || 0) ? vote : mostVoted.agent;
-          }, "").agent || "";
+          mergedContent =
+            votes.reduce((mostVoted, vote) => {
+              const count = votes.filter((v) => v === vote).length;
+              return count > (mostVoted.count || 0) ? vote : mostVoted.agent;
+            }, "").agent || "";
           break;
 
         case MERGE_STRATEGY.UNION:
           const unionAgents = mergePlan.filesToMerge.filter(
             (f) => f.path === fileToMerge.path,
           );
-          const allChanges = unionAgents.map((f) => f.sourceAgent || "").join("\n");
+          const allChanges = unionAgents
+            .map((f) => f.sourceAgent || "")
+            .join("\n");
           const uniqueChanges = [...new Set(allChanges.split("\n"))].join("\n");
           mergedContent = uniqueChanges;
           break;
@@ -711,7 +1149,10 @@ const applyMergeStrategy = async (
             gitAdd.on("error", reject);
           });
         } catch (addError) {
-          console.warn(`[result-consolidator] Git add failed for ${fileToMerge.path}:`, addError.message);
+          console.warn(
+            `[result-consolidator] Git add failed for ${fileToMerge.path}:`,
+            addError.message,
+          );
         }
 
         mergedFiles.push({
@@ -736,7 +1177,10 @@ const applyMergeStrategy = async (
       strategy,
     };
   } catch (error) {
-    console.error("[result-consolidator] Failed to apply merge strategy:", error);
+    console.error(
+      "[result-consolidator] Failed to apply merge strategy:",
+      error,
+    );
     return {
       success: false,
       mergedFiles: [],

@@ -34,6 +34,7 @@ export interface AgentSpawnConfig {
   customBranchPrefix?: string;
   selectedSkills: string[];
   baseBranch?: string;
+  providerId?: string;
 }
 
 export interface AgentStats {
@@ -121,7 +122,9 @@ export const useAgentStore = create<AgentStore>()(
               params.append("status", filter.status);
             }
 
-            const response = await fetch(`/api/agents/status?${params.toString()}`);
+            const response = await fetch(
+              `/api/agents/status?${params.toString()}`,
+            );
             if (!response.ok) {
               throw new Error("Failed to load agents");
             }
@@ -141,40 +144,50 @@ export const useAgentStore = create<AgentStore>()(
           const spawnedAgents: AgentRuntime[] = [];
 
           try {
-            const promises = Array.from({ length: config.parallelAgents }, (_, i) => {
-              const suffix = config.parallelAgents > 1 ? `-${i + 1}` : "";
-              const agentName = config.parallelAgents > 1 ? `${config.agentName}${suffix}` : config.agentName;
-              
-              let branchName: string | undefined;
-              if (config.branchNamingStrategy === "custom" && config.customBranchPrefix) {
-                branchName = `${config.customBranchPrefix}-${agentName.toLowerCase().replace(/\s+/g, "-")}`;
-              }
+            const promises = Array.from(
+              { length: config.parallelAgents },
+              (_, i) => {
+                const suffix = config.parallelAgents > 1 ? `-${i + 1}` : "";
+                const agentName =
+                  config.parallelAgents > 1
+                    ? `${config.agentName}${suffix}`
+                    : config.agentName;
 
-              const body = {
-                projectDirectory: config.projectDirectory,
-                agentName,
-                agentType: config.agentType,
-                task: config.task,
-                branchName,
-                baseBranch: config.baseBranch || "main",
-                selectedSkills: config.selectedSkills,
-              };
-
-              return fetch("/api/agents/spawn", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(body),
-              }).then(async (res) => {
-                if (!res.ok) {
-                  const errorData = await res.json().catch(() => ({}));
-                  throw new Error(errorData.error || "Failed to spawn agent");
+                let branchName: string | undefined;
+                if (
+                  config.branchNamingStrategy === "custom" &&
+                  config.customBranchPrefix
+                ) {
+                  branchName = `${config.customBranchPrefix}-${agentName.toLowerCase().replace(/\s+/g, "-")}`;
                 }
-                return res.json();
-              });
-            });
+
+                const body = {
+                  projectDirectory: config.projectDirectory,
+                  agentName,
+                  agentType: config.agentType,
+                  task: config.task,
+                  branchName,
+                  baseBranch: config.baseBranch || "main",
+                  selectedSkills: config.selectedSkills,
+                  providerId: config.providerId,
+                };
+
+                return fetch("/api/agents/spawn", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(body),
+                }).then(async (res) => {
+                  if (!res.ok) {
+                    const errorData = await res.json().catch(() => ({}));
+                    throw new Error(errorData.error || "Failed to spawn agent");
+                  }
+                  return res.json();
+                });
+              },
+            );
 
             const results = await Promise.allSettled(promises);
-            
+
             for (const result of results) {
               if (result.status === "fulfilled" && result.value?.agent) {
                 spawnedAgents.push(result.value.agent);
@@ -192,7 +205,8 @@ export const useAgentStore = create<AgentStore>()(
 
             return spawnedAgents;
           } catch (error) {
-            const errorMsg = error instanceof Error ? error.message : "Unknown error";
+            const errorMsg =
+              error instanceof Error ? error.message : "Unknown error";
             set({
               error: errorMsg,
               isLoading: false,
@@ -243,7 +257,7 @@ export const useAgentStore = create<AgentStore>()(
               (a) =>
                 a.name.toLowerCase().includes(term) ||
                 a.task?.toLowerCase().includes(term) ||
-                a.branchName.toLowerCase().includes(term)
+                a.branchName.toLowerCase().includes(term),
             );
           }
 
@@ -294,10 +308,10 @@ export const useAgentStore = create<AgentStore>()(
           sortBy: state.sortBy,
           sortDirection: state.sortDirection,
         }),
-      }
+      },
     ),
-    { name: "agent-runtime-store" }
-  )
+    { name: "agent-runtime-store" },
+  ),
 );
 
 if (typeof window !== "undefined") {

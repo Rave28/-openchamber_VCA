@@ -1,0 +1,57 @@
+.vibe-dashboard {
+  background-color: var(--surface-elevated);
+  border-color: var(--interactive-border);
+  color: var(--surface-foreground);
+  padding: 24px;
+  border-radius: 16px;
+}
+
+.vibe-dashboard-status {
+  padding: 4px 12px;
+  border-radius: 9999px;
+}
+
+.vibe-dashboard-status--optimal {
+  background-color: var(--status-success-background);
+  color: var(--status-success);
+}
+
+.vibe-dashboard-status--error {
+  background-color: var(--status-error-background);
+  color: var(--status-error);
+}
+
+.vibe-dashboard-metric {
+  background-color: var(--surface-muted);
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.vibe-dashboard-sentinel {
+  background-color: rgba(
+    var(--status-info-background-rgb),
+    0.2
+  ); /* Approximate if rgb var exists, or use hex with alpha */
+  border-color: rgba(var(--status-info-rgb), 0.2);
+  color: var(--status-info);
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: 8px;
+}
+
+/* If RGB variables don't exist, we can use color-mix or just fallback to the previous logic */
+.vibe-dashboard-sentinel {
+  background-color: var(--status-info-background); /* Simplified for now */
+  opacity: 0.8;
+}
+
+.vibe-dashboard-sync-btn {
+  background-color: var(--primary-base);
+  color: var(--primary-foreground);
+  padding: 12px;
+  margin-top: 24px;
+  width: 100%;
+  border-radius: 12px;
+  font-weight: bold;
+}

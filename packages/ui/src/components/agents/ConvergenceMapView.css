@@ -1,0 +1,36 @@
+.convergence-map-node-label {
+  color: var(--surface-foreground);
+}
+
+.convergence-map-node-description {
+  color: var(--surface-muted-foreground);
+}
+
+.convergence-map-tree-connector {
+  border-color: var(--interactive-border);
+}
+
+.convergence-map-header-icon {
+  color: var(--primary-base);
+}
+
+.convergence-map-title {
+  color: var(--surface-foreground);
+}
+
+/* Status colors for NodeIcon */
+.status-completed {
+  color: var(--status-success);
+}
+.status-failed {
+  color: var(--status-error);
+}
+.status-blocked {
+  color: var(--status-warning);
+}
+.status-active {
+  color: var(--primary-base);
+}
+.status-pending {
+  color: var(--surface-muted-foreground);
+}
